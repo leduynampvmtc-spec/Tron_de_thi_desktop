@@ -318,11 +318,25 @@
       out.push('<image x="' + fmt(X) + '" y="' + fmt(Y) + '" width="' + fmt(W) + '" height="' + fmt(H) + '" preserveAspectRatio="none" href="__BMP' + id + '__"' + tr + '/>');
       return true;
     };
-    let pos = 0, guard = 0, drew = 0, plusOnly = false;
+    let pos = 0, guard = 0, drew = 0, plusOnly = false, paintOps = 0, inPathRec = false, richComment = false;
+    // v2.8: bản ghi THỰC SỰ vẽ ra giấy (để nhận ra ảnh trống, vd công thức MathType rỗng)
+    const PAINT = new Set([41, 42, 43, 44, 45, 46, 47, 62, 63, 64, 71, 72, 73, 74, 76, 77, 78, 79, 80, 81, 83, 84, 108, 114, 116, 118]);
+    const PATHABLE = new Set([2, 3, 4, 5, 6, 7, 8, 53, 54, 56, 85, 86, 87, 88, 89, 90, 91, 92]);
     while (pos + 8 <= u8.length && guard++ < 200000) {
       const type = u32(pos), size = u32(pos + 4);
       if (size < 8 || pos + size > u8.length) break;
       const b = pos, rec = { pos, size };
+      if (type === 59) inPathRec = true; else if (type === 60) inPathRec = false;
+      if (PAINT.has(type) || (PATHABLE.has(type) && !inPathRec)) paintOps++;
+      if (type === 70 && size >= 20) {
+        const id = u32(b + 12);
+        if (id === 0x43494447 && u32(b + 16) === 0x40000004) { // GDIC MULTIFORMATS (vd PDF từ Mac): trống nếu luồng nội dung rất ngắn
+          const txt = String.fromCharCode.apply(null, u8.subarray(b, Math.min(b + size, b + 4096)));
+          const L = txt.match(/\/Length\s+(\d+)(?:\s+0\s+R)?/), Ln = txt.match(/endobj\s*\d+\s+0\s+obj\s*(\d+)\s*endobj/);
+          const len = L && !/0\s+R/.test(L[0]) ? +L[1] : Ln ? +Ln[1] : 9999;
+          if (len > 16) richComment = true;
+        }
+      }
       switch (type) {
         case 14: pos = u8.length; continue; // EOF
         case 9: st.we = [i32(b + 8), i32(b + 12)]; M = null; break;
@@ -444,7 +458,10 @@
       }
       pos += size;
     }
-    if (!drew) throw new Error(plusOnly ? 'EMF+ chỉ có bản ghi GDI+' : 'EMF không có nét vẽ nào đọc được');
+    if (!drew) {
+      if (!paintOps && !plusOnly && !richComment) { const e = new Error('EMF trống'); e.blank = true; throw e; }
+      throw new Error(plusOnly ? 'EMF+ chỉ có bản ghi GDI+' : 'EMF không có nét vẽ nào đọc được');
+    }
     // khung hình: Frame (0,01 mm) → tọa độ thiết bị; dự phòng Bounds
     let vx, vy, vw, vh;
     if (frame.r > frame.l && frame.b > frame.t) { vx = frame.l / 100 * pxPerMm.x; vy = frame.t / 100 * pxPerMm.y; vw = (frame.r - frame.l) / 100 * pxPerMm.x; vh = (frame.b - frame.t) / 100 * pxPerMm.y; }
@@ -551,6 +568,22 @@
       if (u) svg = svg.replace('__BMP' + i + '__', u); else drop(i);
     }
     return { src: svgDataUri(svg), w: r.w, h: r.h, svg };
+  }
+  /** Đoán loại ảnh theo vài byte đầu: emf | wmf | png | jpeg | gif | bmp | webp | tiff | null */
+  function sniffImg(u8) {
+    if (!u8 || u8.length < 12) return null;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const u32 = (o) => dv.getUint32(o, true), u16 = (o) => dv.getUint16(o, true);
+    if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) return 'png';
+    if (u8[0] === 0xFF && u8[1] === 0xD8) return 'jpeg';
+    if (u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46) return 'gif';
+    if (u8[0] === 0x42 && u8[1] === 0x4D && u32(2) <= u8.length + 16) return 'bmp';
+    if (u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 && u8[8] === 0x57 && u8[9] === 0x45) return 'webp';
+    if ((u8[0] === 0x49 && u8[1] === 0x49 && u8[2] === 0x2A) || (u8[0] === 0x4D && u8[1] === 0x4D && u8[3] === 0x2A)) return 'tiff';
+    if (u32(0) === 0x9AC6CDD7) return 'wmf';                                    // WMF có header placeable
+    if (u8.length >= 88 && u32(0) === 1 && u32(40) === 0x464D4520) return 'emf';
+    if ((u16(0) === 1 || u16(0) === 2) && u16(2) === 9 && (u16(4) === 0x0100 || u16(4) === 0x0300)) return 'wmf'; // WMF chuẩn
+    return null;
   }
   async function gunzip(u8) {
     const ds = new DecompressionStream('gzip');
@@ -670,12 +703,17 @@
         const ext = (path.split('.').pop() || '').toLowerCase();
         let src = null, w = 0, h = 0;
         let ext2 = ext, data2 = data;
-        if (ext === 'emz' || ext === 'wmz') { try { data2 = await gunzip(data); ext2 = ext === 'emz' ? 'emf' : 'wmf'; } catch (e) { ext2 = ext; } }
+        // v2.7: nhận dạng theo NỘI DUNG file (Word hay đặt sai đuôi: ảnh WMF/PNG mang đuôi .emf…)
+        if (data2.length > 2 && data2[0] === 0x1F && data2[1] === 0x8B) { try { data2 = await gunzip(data2); } catch (e) { /* để nguyên */ } }
+        const sn = sniffImg(data2);
+        if (sn) ext2 = sn;
+        else if (ext === 'emz' || ext === 'wmz') ext2 = ext === 'emz' ? 'emf' : 'wmf';
+        const kind = /^(png|jpeg|gif|bmp|webp|tiff)$/.test(ext2) ? ext2 : ext, raw = data2;
         if (ext2 === 'wmf') { try { const r = wmfToSvg(data2); src = svgDataUri(r.svg); w = r.w; h = r.h; } catch (e) { warnings.push('Không vẽ được công thức ' + path); } }
-        else if (ext2 === 'emf') { try { const r = emfToDataUri(data2); src = r.src; w = r.w; h = r.h; } catch (e) { warnings.push('Ảnh .emf (' + path.split('/').pop() + ') không vẽ lại được (' + e.message + ') — nên chèn lại dạng PNG/JPG.'); } }
-        else if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'gif' || ext === 'bmp' || ext === 'svg' || ext === 'webp') {
-          const mime = ext === 'jpg' ? 'image/jpeg' : ext === 'svg' ? 'image/svg+xml' : 'image/' + ext;
-          src = 'data:' + mime + ';base64,' + u8ToBase64(data);
+        else if (ext2 === 'emf') { try { const r = emfToDataUri(data2); src = r.src; w = r.w; h = r.h; } catch (e) { if (e.blank) { w = (wPt || 8) * 1.333; h = (hPt || 12) * 1.333; src = svgDataUri('<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.round(w) + '" height="' + Math.round(h) + '"/>'); } else warnings.push('Ảnh .emf (' + path.split('/').pop() + ') không vẽ lại được (' + e.message + ') — nên chèn lại dạng PNG/JPG.'); } }
+        else if (kind === 'png' || kind === 'jpg' || kind === 'jpeg' || kind === 'gif' || kind === 'bmp' || kind === 'svg' || kind === 'webp') {
+          const mime = kind === 'jpg' ? 'image/jpeg' : kind === 'svg' ? 'image/svg+xml' : 'image/' + kind;
+          src = 'data:' + mime + ';base64,' + u8ToBase64(raw);
         } else {
           warnings.push('Ảnh dạng .' + ext + ' (' + path.split('/').pop() + ') trình duyệt không hiển thị được — nên chèn lại dạng PNG/JPG.');
         }
@@ -1019,7 +1057,7 @@
     return { name: (fileName || 'De').replace(/\.docx$/i, ''), questions: result, groups: outGroups, warnings };
   }
 
-  const api = { readZip, parseDocx, wmfToSvg, emfToSvg, emfToDataUri, mapChar };
+  const api = { readZip, parseDocx, wmfToSvg, emfToSvg, emfToDataUri, sniffImg, mapChar };
   root.QuizDocx = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
