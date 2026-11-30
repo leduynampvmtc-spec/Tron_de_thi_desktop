@@ -1,5 +1,5 @@
 /* ================================================================
- * QuizApp PV College — Code.gs bản 2.9 (dán TOÀN BỘ file này vào Apps Script)
+ * QuizApp PV College — Code.gs bản 3.0 (dán TOÀN BỘ file này vào Apps Script)
  * Phần mềm được tạo bởi Lê Duy Nam — Giảng viên Trường Cao đẳng Dầu khí
  * ================================================================ */
 /* =====================================================================
@@ -431,7 +431,7 @@ function caiDat() {
  * core.js — Lõi trộn đề / chấm điểm (dùng chung cho trình duyệt và
  * máy chủ Google Apps Script). Phần mềm: Lê Duy Nam — GV Trường CĐ Dầu khí
  * ===================================================================== */
-var QC_VERSION = '2.9';
+var QC_VERSION = '3.0';
 
 function QC_hash(str) {
   var h1 = 0xdeadbeef ^ 0, h2 = 0x41c6ce57 ^ 0;

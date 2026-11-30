@@ -12,12 +12,15 @@
   function parseParts(s) {
     const out = [];
     String(s || '').split(/[,;\n]+/).forEach(x => {
-      const m = x.match(/^\s*(?:part\s*)?([1-7])\s*[:=]\s*(\d+)\s*[-–]\s*(\d+)\s*$/i);
-      if (m) out.push({ part: +m[1], a: +m[2], b: +m[3] });
+      // v3.0: "5:101-115=1" hoặc "5:101-115 (1)" → câu 101–115 hiện cho học sinh là 1–15 (đúng số in trong sách)
+      const m = x.match(/^\s*(?:part\s*)?([1-7])\s*[:=]\s*(\d+)\s*[-–]\s*(\d+)\s*(?:(?:=|→|->)\s*(\d+)|\(\s*(\d+)\s*\))?\s*$/i);
+      if (m) out.push({ part: +m[1], a: +m[2], b: +m[3], s: m[4] || m[5] ? +(m[4] || m[5]) : null });
     });
     return out.sort((x, y) => x.a - y.a);
   }
   const partOf = (parts, n) => { const p = parts.find(x => n >= x.a && n <= x.b); return p ? p.part : 0; };
+  /** Số câu hiện cho học sinh (theo sách) */
+  const showNum = (parts, n) => { const p = parts.find(x => n >= x.a && n <= x.b); return p && p.s != null ? n - p.a + p.s : n; };
   const skillOfPart = (p) => (p >= 1 && p <= 4 ? 'L' : 'R');
   /** Đọc đáp án: "1 (D) 2 (A)…", "1.D 2-A", "1D", hoặc chuỗi liền "DACBC…" (dòng RC / Reading bắt đầu từ câu 101) */
   function parseKey(txt) {
@@ -318,7 +321,7 @@
   }
   function assignPages(bank) {
     const pages = bank.book.pages;
-    bank.questions.forEach(q => { q.page = pageOfNum(pages, q.num, q.skill); });
+    bank.questions.forEach(q => { q.page = pageOfNum(pages, q.bn != null ? q.bn : q.num, q.skill); });
   }
 
   /** Ô "dán nhanh": câu đầu của các trang trong một file PDF, cách nhau bằng dấu phẩy (bỏ trống = trang không có câu hỏi) */
@@ -397,8 +400,20 @@
   async function pauseMarks(file, nums, parts) {
     if (!nums || nums.length < 2) return null;
     const ps = await findPauses(file, 3.5); if (!ps) return null;
-    const inner = ps.filter(x => x.b < ps.dur - 0.4), N = nums.length;
-    if (inner.length !== N && inner.length !== N - 1) return null;
+    // v3.0: 2 quãng lặng chỉ cách nhau tiếng "tách" ngắn (< 1,6 giây) → coi là 1 quãng; bỏ quãng lặng cuối file (sau đó chỉ còn < 3 giây tiếng)
+    const mg = [];
+    ps.forEach(x => { const l = mg[mg.length - 1]; if (l && x.a - l.b < 1.6) l.b = x.b; else mg.push({ a: x.a, b: x.b }); });
+    const inner = mg.filter(x => x.b < ps.dur - 3), N = nums.length;
+    if (inner.length !== N && inner.length !== N - 1) {
+      // Part 3–4 (sách luyện thi): đếm theo ĐOẠN hội thoại — đoạn nói dài (hội thoại) nằm giữa các quãng lặng sau từng câu hỏi
+      if (!nums.every(n => partOf(parts, n) >= 3)) return null;
+      const starts = nums.filter(n => { const pt = partOf(parts, n), a0 = nums.filter(x => partOf(parts, x) === pt)[0]; return (n - a0) % 3 === 0; });
+      const sp = inner.map((x, i) => (i + 1 < inner.length ? inner[i + 1].a : ps.dur) - x.b);
+      const med = sp.slice().sort((x, y) => x - y)[Math.floor(sp.length / 2)] || 0;
+      const longs = inner.filter((x, i) => sp[i] > Math.max(12, med * 2.2));
+      if (longs.length !== starts.length - 1) return null;
+      return [{ n: starts[0], t: 0 }].concat(longs.map((x, k) => ({ n: starts[k + 1], t: Math.max(0, Math.round((x.b - 0.3) * 10) / 10) })));
+    }
     const mk = [{ n: nums[0], t: 0 }];
     for (let i = 1; i < N; i++) {
       const n = nums[i], pt = partOf(parts, n);
@@ -416,7 +431,7 @@
     });
     return out;
   }
-  function openImport(ctx) {
+  function openImport(ctx, initFiles) {
     const st = { pdfs: [], auds: [], keyImgs: [], keyText: '', name: '', pages: [], rendered: false, firstLists: null, msgs: [], curTest: 0, ansBlocks: {}, ansTest: 0 };
     const partSel = (v) => '<select data-apart>' + [['1', 'Part 1'], ['2', 'Part 2'], ['3', 'Part 3'], ['4', 'Part 4'], ['all', 'Toàn bộ phần Nghe (1 file)'], ['', '— không dùng —']].map(o => '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
     const secSel = (v) => '<select data-psec>' + [['L', 'Phần Nghe (Listening)'], ['R', 'Phần Đọc (Reading)'], ['LR', 'Cả Nghe và Đọc']].map(o => '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
@@ -432,7 +447,7 @@
           '<div><h3 style="margin:4px 0">📄 File đề PDF</h3>' + (st.pdfs.length ? '<table class="tbl">' + st.pdfs.map((p, i) => '<tr data-pi="' + i + '"><td>' + esc(p.file.name) + '<div class="hint">' + (p.all ? 'File có ' + p.all + ' trang' + (p.count && p.count !== p.all ? ' — lấy ' + p.count + ' trang' : '') : '') + '</div></td><td>' + secSel(p.sec) + '<div class="pgrange">Trang <input type="number" min="1" data-pfrom value="' + esc(p.from || '') + '" placeholder="đầu"> – <input type="number" min="1" data-pto value="' + esc(p.to || '') + '" placeholder="cuối"></div></td></tr>').join('') + '</table><div class="hint">Sách có nhiều Test: điền <b>từ trang … đến trang …</b> để lấy riêng Test 1, Test 2… (bỏ trống = lấy cả file).</div>' : '<div class="msg warn">Chưa có file PDF đề.</div>') + '</div>' +
           '<div><h3 style="margin:4px 0">🎧 File nghe</h3>' + (st.auds.length ? '<table class="tbl">' + ['1', '2', '3', '4'].filter(pt => st.auds.filter(a => a.part === pt).length > 1).map(pt => { const g = st.auds.filter(a => a.part === pt), mb = g.reduce((s, a) => s + a.file.size, 0) / 1048576; return '<tr><td><b>Part ' + pt + '</b> — ' + g.length + ' file nghe từng câu<div class="hint">' + esc(g[0].file.name) + ' … ' + esc(g[g.length - 1].file.name) + ' · ' + mb.toFixed(1) + ' MB — tự gộp thành 1 file khi lưu' + (mb > 30 ? ' — <b style="color:var(--bad)">quá 30 MB</b>' : '') + '</div></td><td><span class="pill ok">Part ' + pt + '</span></td></tr>'; }).join('') + st.auds.map((a, i) => (a.part && st.auds.filter(x => x.part === a.part).length > 1) ? '' : '<tr data-ai="' + i + '"><td>' + esc(a.file.name) + '<div class="hint">' + (a.file.size / 1048576).toFixed(1) + ' MB' + (a.file.size > 30 * 1048576 ? ' — <b style="color:var(--bad)">quá 30 MB, hãy nén lại</b>' : '') + '</div></td><td>' + partSel(a.part) + '</td></tr>').join('') + '</table>' : '<div class="msg warn">Chưa có file nghe (đề chỉ có phần Đọc thì bỏ qua).</div>') + '</div></div>' : '') +
         '<div class="grid g2" style="margin-top:10px"><div><label>Tên đề (ngân hàng)</label><input type="text" id="bkName" value="' + esc(st.name) + '" placeholder="VD: ETS 2026 – Test 09"></div>' +
-        '<div><label>Cấu trúc Part (số câu)</label><input type="text" id="bkParts" value="' + esc(st.partsTxt || STD_PARTS) + '"><div class="hint">Mặc định theo đề TOEIC chuẩn 200 câu. Part 2 có 3 phương án A–C.</div></div></div>' +
+        '<div><label>Cấu trúc Part (số câu)</label><input type="text" id="bkParts" value="' + esc(st.partsTxt || STD_PARTS) + '"><div class="hint">Mặc định theo đề TOEIC chuẩn 200 câu. Part 2 có 3 phương án A–C. Sách đánh số lại từ 1 ở mỗi Part: ghi thêm <b>=1</b>, vd <code>5:101-115=1</code> (học sinh thấy câu 1–15 như in trong sách).</div></div></div>' +
         '<div style="margin-top:10px"><label>Đáp án <span class="pill ' + (kn ? 'ok' : 'warn') + '" id="bkKeyN">' + kn + ' câu</span></label>' +
         '<div class="bkkey"><textarea id="bkKey" rows="7" placeholder="Gõ hoặc dán đáp án, ví dụ:&#10;1D 2A 3C 4B 5C …   hoặc   1 (D) 2 (A) …&#10;hoặc mỗi phần một dòng chữ liền:&#10;LC: DACBCCCABB…&#10;RC: ABBCAACABD…">' + esc(st.keyText) + '</textarea>' +
         (st.keyImgs.length ? '<div class="keyimgs">' + st.keyImgs.map(u => '<img src="' + u + '" alt="Đáp án">').join('') + '<div class="hint">Ảnh đáp án trong file — nhìn ảnh và gõ vào ô bên cạnh (gõ chữ liền: DACBC…).</div></div>' : '') + '</div></div>' +
@@ -561,7 +576,12 @@
         } else if ((ext === 'txt' || ext === 'csv') && /readme|hướng[\s_]*dẫn|huong[\s_]*dan|đọc[\s_]*trước|doc[\s_]*truoc|chưa[\s_]*có|chua[\s_]*co/i.test(f.name)) {
           continue;
         } else if (ext === 'txt' || ext === 'csv') {
-          const t = await f.text();
+          let t = await f.text();
+          { // v3.0: dòng "Cấu trúc Part: 1:1-10, 2:11-40, …" trong file .txt của bộ đề
+            const pm = t.match(/^\s*(?:cấu\s*trúc\s*part|cau\s*truc\s*part|parts?\s*structure)\s*:\s*(.+)$/im);
+            if (pm && parseParts(pm[1]).length) { st.partsTxt = pm[1].trim(); msg('ok', esc(f.name) + ': cấu trúc Part <b>' + esc(st.partsTxt) + '</b>.'); }
+            t = t.split(/\r?\n/).filter(l => !/^\s*(?:cấu\s*trúc\s*part|cau\s*truc\s*part|parts?\s*structure)\s*:/i.test(l)).join('\n');
+          }
           if (/câu\s*đầu|cau\s*dau/i.test(t + ' ' + f.name)) {
             const fl = parseFirstLists(t);
             if (fl.L || fl.R) { st.firstLists = Object.assign(st.firstLists || {}, fl); msg('ok', esc(f.name) + ': đã lấy dòng số câu đầu mỗi trang' + (fl.L ? ' LC (' + fl.L.length + ' trang)' : '') + (fl.R ? ' RC (' + fl.R.length + ' trang)' : '') + '.'); }
@@ -706,7 +726,8 @@
       } catch (e) { up(''); if (batch) throw e; toast('Tải lên chưa xong: ' + e.message + ' — bấm lưu lại để thử tiếp', 'bad'); btn.disabled = false; return false; }
       bank.questions = nums.map(n => {
         const pt = partOf(parts, n), nOpt = pt === 2 ? 3 : 4, c = km[n];
-        const q = { n, num: n, type: 'mc', stem: '', text: '', options: Array(nOpt).fill(''), correct: c >= 0 && c < nOpt ? [c] : [], skill: skillOfPart(pt), part: pt, pts: null };
+        const q = { n, num: showNum(parts, n), type: 'mc', stem: '', text: '', options: Array(nOpt).fill(''), correct: c >= 0 && c < nOpt ? [c] : [], skill: skillOfPart(pt), part: pt, pts: null };
+        if (q.num !== n) q.bn = n;
         if (!q.correct.length) q.warn = 'Đáp án không hợp lệ';
         return q;
       });
@@ -748,6 +769,7 @@
       render(); show(''); toast('Đã nạp ' + okN + '/' + todo.length + ' đề', okN === todo.length ? 'ok' : 'warn');
     }
     render();
+    if (initFiles && initFiles.length) { msg('info', 'Đang đọc ' + initFiles.length + ' file…'); addFiles(initFiles); }
   }
 
   /* ------------------------------ xem / sửa ------------------------------ */
@@ -1110,5 +1132,5 @@
     render();
   }
 
-  root.QuizBook = { openImport, view, audioNeeds, parseKey, parseParts, STD_PARTS, openText, openSpeak, readKeyPdf, audioNums, isKeyPdf };
+  root.QuizBook = { _findPauses: findPauses, _pauseMarks: (f, nums, pt) => pauseMarks(f, nums, parseParts(pt)), openImport, view, audioNeeds, parseKey, parseParts, STD_PARTS, openText, openSpeak, readKeyPdf, audioNums, isKeyPdf };
 })(window);

@@ -47,14 +47,14 @@
   <!-- ================= NGÂN HÀNG ================= -->
   <section class="section on" id="sec-banks">
     <div class="card">
-      <h2>Nạp file đề Word (.docx)</h2>
+      <h2>Nạp file đề (Word .docx hoặc PDF)</h2>
       <p class="muted" style="margin-top:0">Chọn một hoặc nhiều file. Hỗ trợ 2 kiểu: <b>“Câu 1: …”</b> với đáp án đúng là nhãn <u>A)</u> được gạch chân, và <b>dạng bảng</b> (“1.” | câu hỏi, “A)” | phương án, “Đáp án” | A). Câu <b>điền khuyết</b>: ghi đáp án trong ngoặc vuông, vd <i>She [goes] to school</i>. Câu không có phương án A, B, C… được hiểu là câu <b>tự luận</b>.</p>
       <div class="msg info row" style="justify-content:space-between"><span>Chưa có đề đúng định dạng? Tải <b>file Word mẫu</b> (có sẵn ví dụ trắc nghiệm, điền khuyết, tự luận tiếng Việt và tiếng Anh) rồi soạn theo.</span><a class="btn sm primary" href="mau/Mau_soan_de_Tron_de_thi.docx" download>Tải mẫu soạn đề (.docx)</a></div>
       <label class="drop" id="drop" for="fileIn">
-        <b>Kéo thả file .docx vào đây</b> hoặc bấm để chọn file
-        <div class="hint">Mỗi file = 1 ngân hàng câu hỏi. Công thức MathType và hình dạng .wmf / .emf (dán từ Visio, Excel, AutoCAD…) trong đề được hiển thị tự động.</div>
+        <b>Kéo thả file Word (.docx) hoặc PDF vào đây</b> hoặc bấm để chọn file
+        <div class="hint">Mỗi file = 1 ngân hàng câu hỏi. Công thức MathType và hình dạng .wmf / .emf (dán từ Visio, Excel, AutoCAD…) trong đề được hiển thị tự động. <b>PDF</b> (xuất từ Word, có chữ): đáp án đúng là nhãn gạch chân, có dấu * hoặc dòng “Đáp án: B”; hình trong PDF không lấy được.</div>
       </label>
-      <input type="file" id="fileIn" accept=".docx" multiple class="hide">
+      <input type="file" id="fileIn" accept=".docx,.pdf" multiple class="hide">
       <div id="parseMsg"></div>
     </div>
     <div class="card">
@@ -232,13 +232,14 @@
 
 <div class="modal-bg" id="modal"><div class="modal" id="modalBody"></div></div>
 
-<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v2.9</span></div></footer>
+<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.0</span></div></footer>
 
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
 <script src="js/core.js"></script>
 <script src="js/docx.js"></script>
 <script src="js/convert.js"></script>
+<script src="js/pdfin.js"></script>
 <script src="js/teacher.js"></script>
 </body>
 </html>

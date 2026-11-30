@@ -88,18 +88,39 @@
   }
   async function handleFiles(files) {
     const msg = $('#parseMsg'); msg.innerHTML = '';
+    const bookFiles = [];   // v3.0: trang Tiếng Anh — PDF scan / đề ETS, .zip, file nghe → cửa sổ "Đề TOEIC nguyên bộ"
     for (const f of files) {
-      if (!/\.docx$/i.test(f.name)) { msg.innerHTML += '<div class="msg bad">' + esc(f.name) + ': chỉ nhận file .docx (nếu là .doc, hãy mở bằng Word rồi Lưu thành .docx).</div>'; continue; }
+      const isPdf = /\.pdf$/i.test(f.name), isDocx = /\.docx$/i.test(f.name);
+      if (!isPdf && !isDocx) {
+        if (EN && window.QuizBook && /\.(zip|mp3|m4a|wav|ogg|aac|txt|csv|jpe?g|png|heic|webp)$/i.test(f.name)) { bookFiles.push(f); continue; }
+        msg.innerHTML += '<div class="msg bad">' + esc(f.name) + ': chỉ nhận file Word .docx hoặc PDF' + (EN ? ' (bộ đề .zip / file nghe: dùng nút “Nạp đề nguyên bộ”)' : '') + '. File .doc: mở bằng Word rồi Lưu thành .docx.</div>';
+        continue;
+      }
       try {
-        const r = await QuizDocx.parseDocx(await f.arrayBuffer(), f.name, { english: EN });
+        let buf, extra = '';
+        if (isPdf) {
+          if (!window.QuizPdfIn) throw new Error('Thiếu js/pdfin.js');
+          msg.innerHTML += '<div class="msg info" data-pdfwait>Đang đọc chữ trong ' + esc(f.name) + '…</div>';
+          let p = null;
+          try { p = await QuizPdfIn.toDocx(f); } finally { const w = msg.querySelector('[data-pdfwait]'); if (w) w.remove(); }
+          if (EN && window.QuizBook && (!p.buffer || !p.form)) { bookFiles.push(f); continue; }
+          if (!p.buffer) { msg.innerHTML += '<div class="msg bad">' + esc(f.name) + ': PDF này là ảnh chụp / scan (không có lớp chữ) nên không tách được câu hỏi. Hãy dùng file Word gốc, hoặc xuất PDF từ Word (Lưu thành PDF).</div>'; continue; }
+          buf = p.buffer;
+          extra = ' — đọc từ PDF ' + p.pages + ' trang' + (p.images ? '; <b>PDF có ' + p.images + ' hình — hình trong PDF không lấy được, đề có hình / công thức nên nạp file Word gốc</b>' : '') + '. Đáp án đúng nhận theo nhãn <u>gạch chân</u>, dấu * hoặc dòng “Đáp án:”; nên bấm “Xem / sửa” kiểm tra lại';
+        } else buf = await f.arrayBuffer();
+        const r = await QuizDocx.parseDocx(buf, f.name.replace(/\.pdf$/i, '.docx'), { english: EN });
         if (!r.questions.length) { msg.innerHTML += '<div class="msg bad">' + esc(f.name) + ': không nhận ra câu hỏi nào. Kiểm tra định dạng “Câu 1:” hoặc bảng “1. | câu hỏi”.</div>'; continue; }
         const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: r.name, file: f.name, addedAt: Date.now(), questions: r.questions, groups: r.groups || [], audio: {} };
         banks.push(b);
         const s = bankStats(b);
-        msg.innerHTML += '<div class="msg ' + (s.warn ? 'warn' : 'ok') + '">' + esc(f.name) + ': nhận ' + r.questions.length + ' câu (' + (EN ? ['L', 'R', 'W', 'S'].map(k => SKN[k] + ' ' + s.sk[k]).join(', ') + (s.sk.none ? ', chưa rõ kỹ năng ' + s.sk.none : '') + (r.groups && r.groups.length ? '; ' + r.groups.length + ' đoạn dùng chung' : '') : s.mc + ' trắc nghiệm, ' + s.fi + ' điền khuyết, ' + s.es + ' tự luận') + ')' + (EN && s.audNeed ? ' — cần tải ' + s.audNeed + ' file nghe (bấm “Xem / sửa” → File nghe)' : '') + (s.warn ? ' — ' + s.warn + ' câu cần kiểm tra (bấm “Xem / sửa”)' : '') + '.' + r.warnings.map(w => '<br>⚠ ' + esc(w)).join('') + '</div>';
+        msg.innerHTML += '<div class="msg ' + (s.warn || isPdf ? 'warn' : 'ok') + '">' + esc(f.name) + ': nhận ' + r.questions.length + ' câu (' + (EN ? ['L', 'R', 'W', 'S'].map(k => SKN[k] + ' ' + s.sk[k]).join(', ') + (s.sk.none ? ', chưa rõ kỹ năng ' + s.sk.none : '') + (r.groups && r.groups.length ? '; ' + r.groups.length + ' đoạn dùng chung' : '') : s.mc + ' trắc nghiệm, ' + s.fi + ' điền khuyết, ' + s.es + ' tự luận') + ')' + (EN && s.audNeed ? ' — cần tải ' + s.audNeed + ' file nghe (bấm “Xem / sửa” → File nghe)' : '') + (s.warn ? ' — ' + s.warn + ' câu cần kiểm tra (bấm “Xem / sửa”)' : '') + extra + '.' + r.warnings.map(w => '<br>⚠ ' + esc(w)).join('') + '</div>';
       } catch (e) { msg.innerHTML += '<div class="msg bad">' + esc(f.name) + ': ' + esc(e.message) + '</div>'; }
     }
     await saveBanks();
+    if (bookFiles.length) {
+      msg.innerHTML += '<div class="msg info">' + bookFiles.map(f => esc(f.name)).join(', ') + ': là đề dạng ảnh / bộ đề TOEIC — đã mở cửa sổ <b>Nạp đề nguyên bộ</b> (học sinh xem đúng trang đề gốc, tô phiếu trả lời).</div>';
+      QuizBook.openImport(bookCtx, bookFiles);
+    }
   }
   $('#fileIn').onchange = (e) => { handleFiles(Array.from(e.target.files)); e.target.value = ''; };
   const drop = $('#drop');

@@ -47,7 +47,7 @@
         Bấm <b>Triển khai</b> → sao chép <b>URL ứng dụng web</b> (kết thúc bằng <code>/exec</code>).</li>
       <li>Mở <a href="giaovien.html">Trang giáo viên</a> → mục <b>Cài đặt máy chủ</b> → dán URL và mật khẩu → bấm <b>Lưu &amp; kiểm tra kết nối</b>. Thấy “Kết nối tốt — mật khẩu đúng” là xong.</li>
     </ol>
-    <div class="msg bad"><b>Cập nhật bản 2.9 (29/11/2026):</b> thầy/cô đã cài từ trước cần <b>dán đè mã Code.gs mới</b> (nút “Sao chép toàn bộ mã” ở trên) → <b>Lưu</b> → <b>Triển khai → Quản lý các tùy chọn triển khai → ✎ → Phiên bản mới → Triển khai</b>. Mở địa chỉ Web App (…/exec) thấy <code>"version":"2.9"</code> là xong. Trang giáo viên → <b>Cài đặt máy chủ → Kiểm tra kết nối</b> cũng báo nếu máy chủ còn bản cũ.</div>
+    <div class="msg bad"><b>Cập nhật bản 3.0 (30/11/2026):</b> thầy/cô đã cài từ trước cần <b>dán đè mã Code.gs mới</b> (nút “Sao chép toàn bộ mã” ở trên) → <b>Lưu</b> → <b>Triển khai → Quản lý các tùy chọn triển khai → ✎ → Phiên bản mới → Triển khai</b>. Mở địa chỉ Web App (…/exec) thấy <code>"version":"3.0"</code> là xong. Trang giáo viên → <b>Cài đặt máy chủ → Kiểm tra kết nối</b> cũng báo nếu máy chủ còn bản cũ.</div>
     <div class="msg warn">Chỉ cần <b>1 bản triển khai duy nhất</b>. Không tạo triển khai mới cho mỗi bài kiểm tra. Khi có bản cập nhật: dán đè mã mới → <b>Triển khai → Quản lý các tùy chọn triển khai → chọn bản đang dùng → ✎ → Phiên bản mới → Triển khai</b> (URL giữ nguyên, link đã gửi vẫn dùng được).</div>
     <div class="msg info"><b>Từ bản 1.6 (có đề Tiếng Anh)</b>: sau khi dán mã mới, chọn hàm <b>caiDat</b> → <b>Chạy</b> một lần và bấm <b>Cho phép</b> để cấp thêm quyền <b>Google Drive</b> (lưu file nghe và bản ghi âm), rồi mới tạo <b>Phiên bản mới</b>.</div>
     <p>Kết quả lưu trong 3 trang tính của Google Sheet: <b>DeThi</b> (các đề), <b>LuotThi</b> (học sinh đang làm), <b>KetQua</b> (điểm). Đáp án chỉ nằm trên máy chủ, học sinh không xem được.</p>
@@ -67,7 +67,7 @@
     <h2><span class="n">3</span> Nạp file đề vào phần mềm</h2>
     <ol>
       <li>Mở <a href="giaovien.html">Trang giáo viên</a> → tab <b>1. Ngân hàng câu hỏi</b>.</li>
-      <li>Kéo thả file <b>.docx</b> vào khung (hoặc bấm để chọn file). Chọn được nhiều file một lúc — mỗi file là 1 ngân hàng câu hỏi.</li>
+      <li>Kéo thả file <b>Word .docx hoặc PDF</b> vào khung (hoặc bấm để chọn file). Chọn được nhiều file một lúc — mỗi file là 1 ngân hàng câu hỏi. <b>PDF</b> cần có chữ (xuất từ Word): đáp án đúng là nhãn gạch chân, có dấu * hoặc dòng “Đáp án: B”; hình trong PDF không lấy được. Trang <b>Đề Tiếng Anh</b>: PDF scan / bộ đề sách TOEIC (.zip, PDF, mp3, đáp án .txt) thả vào đây sẽ tự mở cửa sổ <b>Nạp đề nguyên bộ</b>.</li>
       <li>Phần mềm báo số câu nhận được (trắc nghiệm / điền khuyết / tự luận). Câu nào cần kiểm tra sẽ được đánh dấu — bấm <b>Xem / sửa</b> để đặt lại đáp án, thời gian hoặc điểm riêng cho từng câu, bỏ bớt câu.</li>
       <li>Ngân hàng được lưu trên trình duyệt của máy đang dùng. Muốn dùng trên máy khác: <b>Cài đặt máy chủ → Xuất file sao lưu</b>, sang máy kia <b>Nhập file sao lưu</b>.</li>
     </ol>
@@ -127,6 +127,7 @@
         <b>Sang phần Đọc thì không quay lại phần Nghe</b> (học sinh được hỏi xác nhận trước khi sang, file nghe dừng).</li>
       <li><b>File nén cả cuốn sách</b> (vd <i>ETS 2026 PUBLIC.zip</i> gồm LC.pdf, RC.pdf, AUDIO/Test 1…10, KEY, TRANSCRIPT): cũng hiện nút Test 01 … Test 10. Chọn 1 Test, phần mềm <b>tự tìm trang của Test đó</b> trong cuốn LC và RC (nhận trang bìa), lấy file nghe trong AUDIO/Test N, đọc đáp án từ KEY và file .txt đáp án nếu có. Lần đầu dò trang mất khoảng 1 phút; nên dùng máy tính (file nén lớn).</li>
       <li><b>Bảng đáp án dạng ảnh</b> (trang ANSWERS scan cuối sách, ảnh chụp bảng đáp án .jpg/.png, file PDF ảnh như <i>Listening_key_1.pdf</i>): phần mềm <b>tự đọc</b> các ô “101 (B)…”, tự biết phần Nghe hay Đọc (theo số câu 1… hay 101…) và lấy đúng Test đang nạp; file có nhiều Test mà chưa rõ Test nào thì hiện ô chọn Test. Ô nào chưa đọc được sẽ báo để gõ thêm. Ảnh <b>HEIC</b> của iPhone: mở bằng Safari, hoặc chuyển sang JPG trước.</li>
+    <li><b>Sách luyện thi đánh số lại từ 1 mỗi Part</b> (bản 3.0): ô Cấu trúc Part ghi thêm <b>=1</b>, vd <code>5:101-115=1, 6:116-121=1, 7:122-130=1</code> — học sinh thấy đúng số câu in trong sách. File .txt trong bộ đề ghi được dòng <code>Cấu trúc Part: …</code>.</li>
     </ul>
 
     <h3 style="margin-top:18px">5c. Đề trắc nghiệm có chữ từ file KEY (trộn được câu)</h3>
