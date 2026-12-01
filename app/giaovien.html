@@ -108,7 +108,8 @@
       <div class="row"><h2 style="margin:0">Thời gian &amp; số lần làm bài</h2><span class="spacer"></span>
         <button class="btn sm" id="presetTest" type="button">Mẫu: Kiểm tra / thi (1 lần)</button>
         <button class="btn sm" id="presetEasy" type="button">Mẫu: Bài dễ / gỡ điểm</button>
-        <button class="btn sm" id="presetPractice" type="button">Mẫu: Ôn tập (không giới hạn)</button></div>
+        <button class="btn sm" id="presetPractice" type="button">Mẫu: Ôn tập (không giới hạn)</button>
+        <button class="btn sm" id="presetPracEach" type="button">Mẫu: Ôn tập — đáp án từng câu</button></div>
       <div class="grid g3" style="margin-top:12px">
         <div><label>Bắt đầu cho vào làm từ</label><input type="datetime-local" id="s_from"><div class="hint">Trước giờ này học sinh mở link chỉ thấy đồng hồ chờ. Để trống = vào được ngay.</div></div>
         <div><label>Hết giờ vào làm lúc</label><input type="datetime-local" id="s_to"><div class="hint">Sau giờ này <b>không cho vào làm nữa</b> (em đang làm dở vẫn làm tiếp).</div></div>
@@ -155,7 +156,8 @@
         <label class="check"><input type="checkbox" id="s_lookup" checked> Cho học sinh tra cứu lại điểm bài này (trang <b>Xem điểm</b>: điểm, số câu đúng / sai)</label>
         <label class="check"><input type="checkbox" id="s_full" checked> Yêu cầu làm bài toàn màn hình</label>
         <label class="check"><input type="checkbox" id="s_mssv"> Bắt buộc nhập Mã số HSSV</label>
-        <label class="check"><input type="checkbox" id="s_review"> Cho xem đáp án sau khi nộp</label>
+        <label class="check"><input type="checkbox" id="s_review"> Cho xem lại đề và đáp án sau khi nộp</label>
+        <label class="check"><input type="checkbox" id="s_reviewEach"> Hiện đáp án <b>ngay sau mỗi câu</b> (ôn tập: chọn xong thấy đúng / sai và đáp án đúng — không dùng cho bài kiểm tra)</label>
       </div>
       <div class="msg info" style="margin-top:12px">
         <label class="check" style="font-weight:600"><input type="checkbox" id="s_requireApp"> Bắt buộc làm bằng phần mềm Trộn đề thi Online trên máy tính (Windows / Mac)</label>
@@ -234,7 +236,7 @@
 
 <div class="modal-bg" id="modal"><div class="modal" id="modalBody"></div></div>
 
-<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.1</span></div></footer>
+<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.2</span></div></footer>
 
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>

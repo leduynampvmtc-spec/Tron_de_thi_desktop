@@ -639,7 +639,8 @@
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     msg.textContent = out.length ? 'Xong ' + out.length + ' file trong ' + sec + ' giây.' : '';
     renderOut(errs);
-    if (out.length === 1 && !errs.length && t.kind !== 'xlsx') download(out[0].blob, out[0].name);
+    // v3.2: không tự tải về nữa (Chrome chặn tải nhiều file tự động) — thầy/cô bấm "Tải về"
+    const fb = document.querySelector('#cvOut [data-dl]'); if (fb) fb.focus();
   }
 
   function renderOut(errs) {

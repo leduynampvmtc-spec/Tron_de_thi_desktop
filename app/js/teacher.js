@@ -245,7 +245,7 @@
     const ma = QuizCore.maxAttempts(s);
     $('#s_unlim').checked = ma === 0; $('#s_maxA').value = ma || (s.maxAttempts > 0 ? s.maxAttempts : 1); $('#s_maxA').disabled = ma === 0;
     if ($('#s_reLow')) { $('#s_reLow').checked = s.reLow !== false; $('#s_reLowPt').value = s.reLowPt != null && s.reLowPt !== '' ? s.reLowPt : (s.scale || 10) / 2; }
-    $('#s_policy').value = s.scorePolicy || 'max'; $('#s_review').checked = !!s.showReview; $('#s_requireApp').checked = !!s.requireApp;
+    $('#s_policy').value = s.scorePolicy || 'max'; $('#s_review').checked = !!s.showReview; $('#s_reviewEach').checked = !!s.reviewEach; $('#s_requireApp').checked = !!s.requireApp;
     if ($('#s_plays')) $('#s_plays').value = String(s.audioPlays != null && s.audioPlays !== '' ? s.audioPlays : 1);
     if ($('#s_toeic')) $('#s_toeic').checked = !!s.toeic;
     if ($('#s_bkAuto')) { $('#s_bkAuto').checked = s.bkAuto !== false; $('#s_bkLockL').checked = !!s.bkLockL; $('#s_bkLockSec').checked = !!s.bkLockSec; }
@@ -296,9 +296,11 @@
   }
   ['s_from', 's_to', 's_end', 's_maxA'].forEach(id => $('#' + id).addEventListener('input', winSummary));
   $('#s_unlim').addEventListener('change', () => { $('#s_maxA').disabled = $('#s_unlim').checked; if ($('#s_unlim').checked && !$('#s_review').checked) $('#s_review').checked = true; readForm(); winSummary(); });
-  $('#presetEasy').onclick = () => { $('#s_nav').value = 'free'; $('#s_ftime').value = 'total'; $('#s_unlim').checked = false; $('#s_maxA').disabled = false; $('#s_maxA').value = 1; $('#s_review').checked = false; navUI(); readForm(); winSummary(); summarize(); toast('Bài dễ / gỡ điểm: được quay lại sửa câu, giới hạn tổng thời gian, làm 1 lần', 'ok'); };
-  $('#presetTest').onclick = () => { $('#s_nav').value = 'strict'; navUI(); $('#s_unlim').checked = false; $('#s_maxA').disabled = false; $('#s_maxA').value = 1; $('#s_review').checked = false; $('#s_policy').value = 'max'; readForm(); winSummary(); summarize(); toast('Kiểm tra / thi: từng câu có đồng hồ, không quay lại, mỗi em 1 lần', 'ok'); };
-  $('#presetPractice').onclick = () => { $('#s_nav').value = 'free'; $('#s_ftime').value = 'none'; navUI(); $('#s_unlim').checked = true; $('#s_maxA').disabled = true; $('#s_review').checked = true; $('#s_policy').value = 'max'; $('#s_maxV').value = 0; readForm(); winSummary(); summarize(); toast('Ôn tập: được quay lại sửa câu, không giới hạn thời gian và số lần, xem đáp án sau khi nộp', 'ok'); };
+  $('#presetEasy').onclick = () => { $('#s_nav').value = 'free'; $('#s_ftime').value = 'total'; $('#s_unlim').checked = false; $('#s_maxA').disabled = false; $('#s_maxA').value = 1; $('#s_review').checked = false; $('#s_reviewEach').checked = false; navUI(); readForm(); winSummary(); summarize(); toast('Bài dễ / gỡ điểm: được quay lại sửa câu, giới hạn tổng thời gian, làm 1 lần', 'ok'); };
+  $('#presetTest').onclick = () => { $('#s_nav').value = 'strict'; navUI(); $('#s_unlim').checked = false; $('#s_maxA').disabled = false; $('#s_maxA').value = 1; $('#s_review').checked = false; $('#s_reviewEach').checked = false; $('#s_policy').value = 'max'; readForm(); winSummary(); summarize(); toast('Kiểm tra / thi: từng câu có đồng hồ, không quay lại, mỗi em 1 lần', 'ok'); };
+  $('#presetPracEach').onclick = () => { $('#s_nav').value = 'free'; $('#s_ftime').value = 'none'; navUI(); $('#s_unlim').checked = true; $('#s_maxA').disabled = true; $('#s_review').checked = true; $('#s_reviewEach').checked = true; $('#s_policy').value = 'max'; $('#s_maxV').value = 0; readForm(); winSummary(); summarize(); toast('Ôn tập từng câu: chọn xong thấy đúng / sai và đáp án đúng ngay; nộp bài xem lại cả đề và đáp án; không giới hạn thời gian và số lần', 'ok'); };
+  $('#s_reviewEach').addEventListener('change', () => { if ($('#s_reviewEach').checked) { $('#s_review').checked = true; if ($('#s_nav').value !== 'free') toast('Gợi ý: chọn cách làm bài Tự do để học sinh xem kỹ đáp án từng câu', 'warn'); } readForm(); summarize(); });
+  $('#presetPractice').onclick = () => { $('#s_nav').value = 'free'; $('#s_ftime').value = 'none'; navUI(); $('#s_unlim').checked = true; $('#s_maxA').disabled = true; $('#s_review').checked = true; $('#s_reviewEach').checked = false; $('#s_policy').value = 'max'; $('#s_maxV').value = 0; readForm(); winSummary(); summarize(); toast('Ôn tập: được quay lại sửa câu, không giới hạn thời gian và số lần, xem đáp án sau khi nộp', 'ok'); };
   function readForm() {
     INFO_FIELDS.forEach(k => { const el = $('#i_' + k); if (el) draft.info[k] = el.value.trim(); });
     draft.settings = {
@@ -307,7 +309,7 @@
       openFromTs: tsOf($('#s_from').value), openToTs: tsOf($('#s_to').value), endAtTs: tsOf($('#s_end').value),
       maxAttempts: $('#s_unlim').checked ? 0 : Math.max(1, +$('#s_maxA').value || 1), unlimited: $('#s_unlim').checked,
       reLow: $('#s_reLow') ? $('#s_reLow').checked : true, reLowPt: $('#s_reLowPt') && $('#s_reLowPt').value !== '' ? +$('#s_reLowPt').value : '',
-      scorePolicy: $('#s_policy').value, showReview: $('#s_review').checked, requireApp: $('#s_requireApp').checked,
+      scorePolicy: $('#s_policy').value, showReview: $('#s_review').checked, reviewEach: $('#s_reviewEach').checked, requireApp: $('#s_requireApp').checked,
       navMode: $('#s_nav').value, freeTime: $('#s_ftime').value, totalMin: +$('#s_tmin').value || 0,
       audioPlays: $('#s_plays') ? +$('#s_plays').value : 1, toeic: $('#s_toeic') ? $('#s_toeic').checked : false,
       bkAuto: $('#s_bkAuto') ? $('#s_bkAuto').checked : true, bkLockL: $('#s_bkLockL') ? $('#s_bkLockL').checked : false, bkLockSec: $('#s_bkLockSec') ? $('#s_bkLockSec').checked : false,

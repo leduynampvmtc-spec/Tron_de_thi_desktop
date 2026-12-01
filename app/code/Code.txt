@@ -1,5 +1,5 @@
 /* ================================================================
- * QuizApp PV College — Code.gs bản 3.1 (dán TOÀN BỘ file này vào Apps Script)
+ * QuizApp PV College — Code.gs bản 3.2 (dán TOÀN BỘ file này vào Apps Script)
  * Phần mềm được tạo bởi Lê Duy Nam — Giảng viên Trường Cao đẳng Dầu khí
  * ================================================================ */
 /* =====================================================================
@@ -229,7 +229,8 @@ function start_(req) {
     return {
       attemptId: attemptId, startedAt: startedAt.getTime(), serverNow: now.getTime(),
       resume: !!resume, idx: idx, qStart: qStart, saved: saved, violations: viol, attemptNo: attemptNo, maxAttempts: maxA,
-      info: QC_publicInfo(exam), items: QC_publicPaper(exam, paper), book: QC_bookInfo(exam, paper)
+      info: QC_publicInfo(exam), items: QC_publicPaper(exam, paper), book: QC_bookInfo(exam, paper),
+      k: (exam.settings || {}).reviewEach ? QC_packKeys(QC_keys(exam, paper)) : undefined   // v3.2: ôn tập — đáp án từng câu
     };
   });
 }
@@ -473,7 +474,7 @@ function caiDat() {
  * core.js — Lõi trộn đề / chấm điểm (dùng chung cho trình duyệt và
  * máy chủ Google Apps Script). Phần mềm: Lê Duy Nam — GV Trường CĐ Dầu khí
  * ===================================================================== */
-var QC_VERSION = '3.1';
+var QC_VERSION = '3.2';
 
 function QC_hash(str) {
   var h1 = 0xdeadbeef ^ 0, h2 = 0x41c6ce57 ^ 0;
@@ -794,13 +795,28 @@ function QC_review(exam, paper, g) {
     var q = exam.banks[it.b].questions[it.q], d = g.details[i];
     if (q.type === 'mc') {
       var disp = function (o) { return it.perm.indexOf(o); };
-      return { type: 'mc', num: q.num, stem: q.stem, options: it.perm.map(function (o) { return q.options[o]; }), chosen: d.chosen.map(disp), correct: q.correct.map(disp), ok: d.ok };
+      return { type: 'mc', num: q.num, stem: q.stem, options: it.perm.map(function (o) { return q.options[o]; }), chosen: d.chosen.map(disp), correct: q.correct.map(disp), ok: d.ok, explain: q.explain || '' };
     }
-    if (q.type === 'fill') return { type: 'fill', stem: q.stem, given: d.given, oks: d.oks, blanks: q.blanks, ok: d.ok };
+    if (q.type === 'fill') return { type: 'fill', stem: q.stem, given: d.given, oks: d.oks, blanks: q.blanks, ok: d.ok, explain: q.explain || '' };
     if (q.type === 'speak') return { type: 'speak', stem: q.stem, rec: d.rec, answer: q.answer || '' };
-    return { type: 'essay', stem: q.stem, text: d.text, answer: q.answer || '' };
+    return { type: 'essay', stem: q.stem, text: d.text, answer: q.answer || '', explain: q.explain || '' };
   });
 }
+
+/** v3.2: đáp án từng câu cho chế độ ÔN TẬP "hiện đáp án ngay sau mỗi câu" (chỉ gửi khi giáo viên bật reviewEach)
+ *  mc: c = chỉ số phương án ĐANG HIỂN THỊ đúng; fill: b = các đáp án chấp nhận từng chỗ trống; essay/speak: a = đáp án gợi ý */
+function QC_keys(exam, paper) {
+  return paper.items.map(function (it) {
+    var q = exam.banks[it.b].questions[it.q], o = {};
+    if (q.type === 'mc') o.c = q.correct.map(function (x) { return it.perm.indexOf(x); }).sort();
+    else if (q.type === 'fill') o.b = q.blanks;
+    else o.a = q.answer || '';
+    if (q.explain) o.e = q.explain;
+    return o;
+  });
+}
+function QC_packKeys(keys) { return encodeURIComponent(JSON.stringify(keys)).split('').reverse().join(''); }
+function QC_unpackKeys(s) { try { return JSON.parse(decodeURIComponent(String(s || '').split('').reverse().join(''))); } catch (e) { return null; } }
 
 /** Thời gian tối đa cả bài (giây), 0 = không giới hạn.
  *  navMode 'strict': cộng thời gian từng câu; 'free': không giới hạn (ôn tập) hoặc tổng thời gian giáo viên đặt */
@@ -826,7 +842,7 @@ function QC_publicInfo(exam) {
     requireMssv: !!st.requireMssv, hasRoster: !!(st.roster && st.roster.length),
     maxViolations: +st.maxViolations || 0, fullscreen: st.fullscreen !== false,
     showScore: st.showScore !== false, scale: +st.scale || 10,
-    window: QC_window(st), maxAttempts: QC_maxAttempts(st), showReview: !!st.showReview, requireApp: !!st.requireApp,
+    window: QC_window(st), maxAttempts: QC_maxAttempts(st), showReview: !!st.showReview, reviewEach: !!st.reviewEach, requireApp: !!st.requireApp,
     kind: exam.kind === 'en' ? 'en' : 'subject', audioPlays: st.audioPlays != null && st.audioPlays !== '' ? +st.audioPlays : 1,
     bkAuto: st.bkAuto !== false, bkLockL: !!st.bkLockL, bkLockSec: !!st.bkLockSec,
     reLow: st.reLow === false ? 0 : (st.reLowPt != null && st.reLowPt !== '' ? +st.reLowPt : (+st.scale || 10) / 2),
@@ -841,6 +857,6 @@ function QC_publicInfo(exam) {
 var QuizCore = {
   version: QC_VERSION, hash: QC_hash, rng: QC_rng, shuffle: QC_shuffle, parseList: QC_parseList, parseCount: QC_parseCount,
   round: QC_round, normName: QC_normName, usable: QC_usable, buildPaper: QC_buildPaper, publicPaper: QC_publicPaper,
-  grade: QC_grade, publicInfo: QC_publicInfo, window: QC_window, maxAttempts: QC_maxAttempts, review: QC_review, totalLimit: QC_totalLimit, normAns: QC_normAns, audioRef: QC_audioRef, audioIds: QC_audioIds, bookInfo: QC_bookInfo, pageSrc: QC_pageSrc
+  grade: QC_grade, publicInfo: QC_publicInfo, window: QC_window, maxAttempts: QC_maxAttempts, review: QC_review, keys: QC_keys, packKeys: QC_packKeys, unpackKeys: QC_unpackKeys, totalLimit: QC_totalLimit, normAns: QC_normAns, audioRef: QC_audioRef, audioIds: QC_audioIds, bookInfo: QC_bookInfo, pageSrc: QC_pageSrc
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = QuizCore;
