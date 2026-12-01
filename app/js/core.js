@@ -2,7 +2,7 @@
  * core.js — Lõi trộn đề / chấm điểm (dùng chung cho trình duyệt và
  * máy chủ Google Apps Script). Phần mềm: Lê Duy Nam — GV Trường CĐ Dầu khí
  * ===================================================================== */
-var QC_VERSION = '3.0';
+var QC_VERSION = '3.1';
 
 function QC_hash(str) {
   var h1 = 0xdeadbeef ^ 0, h2 = 0x41c6ce57 ^ 0;
@@ -237,7 +237,7 @@ function QC_publicPaper(exam, paper) {
 function QC_grade(exam, paper, answers, essayScores) {
   var st = exam.settings || {};
   var scale = +st.scale || 10;
-  var res = { mcRight: 0, mcCount: 0, essayCount: 0, earned: 0, max: 0, mcEarned: 0, essayEarned: 0, essayMax: 0, essayPending: 0, details: [] };
+  var res = { mcRight: 0, mcCount: 0, mcBlank: 0, essayCount: 0, earned: 0, max: 0, mcEarned: 0, essayEarned: 0, essayMax: 0, essayPending: 0, details: [] };
   essayScores = essayScores || {};
   paper.items.forEach(function (it, i) {
     var q = exam.banks[it.b].questions[it.q];
@@ -249,6 +249,7 @@ function QC_grade(exam, paper, answers, essayScores) {
       chosen.sort(); var corr = q.correct.slice().sort();
       var ok = chosen.length === corr.length && chosen.every(function (x, k) { return x === corr[k]; });
       if (ok) { res.mcRight++; res.mcEarned += it.pts; }
+      if (!chosen.length) res.mcBlank++;
       res.details.push({ type: 'mc', b: it.b, q: it.q, chosen: chosen, correct: corr, ok: ok, pts: it.pts, earned: ok ? it.pts : 0 });
     } else if (q.type === 'fill') {
       res.mcCount++;
@@ -260,6 +261,7 @@ function QC_grade(exam, paper, answers, essayScores) {
       var nOk = oks.filter(Boolean).length;
       var earnedF = Math.round(it.pts * nOk / q.blanks.length * 100) / 100;
       if (nOk === q.blanks.length) res.mcRight++;
+      if (!given.some(function (x) { return String(x == null ? '' : x).trim(); })) res.mcBlank++;
       res.mcEarned += earnedF;
       res.details.push({ type: 'fill', b: it.b, q: it.q, given: q.blanks.map(function (_, k) { return String(given[k] == null ? '' : given[k]).slice(0, 300); }), oks: oks, ok: nOk === q.blanks.length, pts: it.pts, earned: earnedF });
     } else {

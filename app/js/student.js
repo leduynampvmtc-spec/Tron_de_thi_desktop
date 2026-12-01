@@ -18,6 +18,14 @@
   const app = $('#app');
   let info = null, previewExam = null, S = null, timerH = null, running = false;
 
+  // v3.1: trang Xem điểm (cùng máy chủ với link đề)
+  function diemLink() { const p = new URLSearchParams(location.search); p.delete('e'); p.delete('preview'); const q = p.toString(); return 'diem.html' + (q ? '?' + q : ''); }
+  // "Đúng · Sai · Bỏ trống" — dùng cho màn hình nộp bài
+  function countChips(right, total, blank) {
+    if (blank == null) return '<p>Đúng <b>' + right + '/' + total + '</b> câu</p>';
+    const wrong = Math.max(0, total - right - blank);
+    return '<div class="cntchips"><span class="ok">✔ Đúng <b>' + right + '</b></span><span class="bad">✘ Sai <b>' + wrong + '</b></span>' + (blank ? '<span class="skip">○ Bỏ trống <b>' + blank + '</b></span>' : '') + '</div><p class="hint" style="margin-top:4px">trên tổng ' + total + ' câu trắc nghiệm' + (total ? '' : '') + '</p>';
+  }
   function header(sub) {
     return '<header class="topbar"><div class="wrap"><span class="brand"><span class="logo">Q</span><span>' + esc(sub || 'Làm bài trực tuyến') + '<small>Trường Cao đẳng Dầu khí</small></span></span></div></header>';
   }
@@ -70,9 +78,11 @@
       '<li>Không rời khỏi cửa sổ làm bài, không chụp màn hình. Mọi lần vi phạm đều được ghi nhận và gửi giáo viên' + (info.maxViolations ? '; vi phạm <b>' + info.maxViolations + ' lần</b> bài sẽ tự nộp' : '') + '.</li>' +
       (info.note ? '<li>' + esc(info.note) + '</li>' : '') + (info.music && info.music.url ? '<li>Bài làm có <b>nhạc nền</b>' + (info.music.allowMute ? ' (em có thể tắt/bật bằng nút 🔊 Nhạc)' : '') + ' — nên đeo tai nghe nếu làm bài cùng phòng.</li>' : '') + '</ul>' +
       '<label class="check" style="margin:12px 0"><input type="checkbox" id="agree"> Tôi đã đọc quy định và cam kết tự làm bài.</label>' +
-      '<div id="winMsg"></div><div id="startMsg"></div><button class="btn primary" id="btnStart" style="width:100%;padding:13px;font-size:1.05rem">Bắt đầu làm bài</button></div>' +
+      '<div id="winMsg"></div><div id="startMsg"></div><button class="btn primary" id="btnStart" style="width:100%;padding:13px;font-size:1.05rem">Bắt đầu làm bài</button>' +
+      (PREVIEW ? '' : '<p style="text-align:center;margin:12px 0 0"><a href="#" id="lnkDiem">📋 Xem điểm các bài em đã làm</a></p>') + '</div>' +
       '<div class="card">' + QA.AUTHOR_HTML + '</div></div>';
     $('#btnStart').onclick = start;
+    if ($('#lnkDiem')) $('#lnkDiem').onclick = (e) => { e.preventDefault(); const h = $('#hoTen').value.replace(/\s+/g, ' ').trim(), l = $('#lop').value.trim(), m = $('#mssv').value.trim(); if (h || l) LS.set('student', { hoTen: h, lop: l, mssv: m }); location.href = diemLink(); };
     if (!PREVIEW && info.requireApp && !QA.isApp) {
       $('#winMsg').innerHTML = '<div class="msg bad"><b>Bài thi này chỉ làm được bằng phần mềm “Trộn đề thi Online” trên máy tính của phòng máy</b> (không làm bằng điện thoại hoặc trình duyệt).<br>Trên máy tính đã cài phần mềm: mở phần mềm → dán link này vào ô <b>Học sinh</b> ở trang chủ → <b>Vào làm bài</b>.</div><button class="btn sm" id="copyMyLink" type="button">Sao chép link bài thi</button>';
       $('#btnStart').disabled = true; $('#btnStart').textContent = 'Chỉ làm trong phần mềm'; $('#btnStart').style.whiteSpace = 'normal';
@@ -807,7 +817,7 @@
   }
   function gradePreview() {
     const g = QuizCore.grade(previewExam, S.paper, S.answers, {});
-    return { score: g.score, right: g.mcRight, mcCount: g.mcCount, essayPending: g.essayPending, scale: info.scale, review: g, skills: g.skills, toeic: g.toeic };
+    return { score: g.score, right: g.mcRight, mcCount: g.mcCount, blank: g.mcBlank, essayPending: g.essayPending, scale: info.scale, review: g, skills: g.skills, toeic: g.toeic };
   }
   function done(r, reason) {
     exitFull(); QA.Music.stop(); stopAudio(); stopBookAudio();
@@ -819,7 +829,7 @@
     if (r.error) h += '<h2>Không nộp được</h2><div class="msg bad">' + esc(r.error) + '</div>';
     else {
       h += '<h2>' + (reason ? esc(reason) + ' — ' : '') + 'Đã nộp bài thành công</h2><p class="muted">' + esc(S.hoTen) + ' · ' + esc(S.lop) + '</p>';
-      if (r.score != null) h += '<div class="bigscore">' + String(r.score).replace('.', ',') + '<span style="font-size:1.2rem;color:var(--muted)"> / ' + (r.scale || 10) + '</span></div><p>Đúng <b>' + r.right + '/' + r.mcCount + '</b> câu' + (r.essayPending ? ' · ' + r.essayPending + ' câu tự luận chờ giáo viên chấm' : '') + '</p>';
+      if (r.score != null) h += '<div class="bigscore">' + String(r.score).replace('.', ',') + '<span style="font-size:1.2rem;color:var(--muted)"> / ' + (r.scale || 10) + '</span></div>' + (r.mcCount ? countChips(r.right, r.mcCount, r.blank) : '') + (r.essayPending ? '<p>' + r.essayPending + ' câu tự luận chờ giáo viên chấm</p>' : '');
       else h += '<p>Kết quả đã được gửi đến giáo viên.</p>';
       if (r.already) h += '<p class="hint">(Bài này đã được nộp trước đó.)</p>';
       if (r.skills) {
@@ -832,6 +842,7 @@
       const canAgain = !PREVIEW && r.attemptNo && (!r.maxAttempts || r.attemptNo < r.maxAttempts) && !(w.end && srvNow() >= w.end) && !(w.to && srvNow() > w.to);
       if (canAgain) h += '<button class="btn accent" id="again" style="margin-top:6px">Làm lại lần ' + (r.attemptNo + 1) + ' (đề trộn mới)</button>';
       else if (!PREVIEW && r.score != null && info.reLow && +r.score < info.reLow && r.maxAttempts) h += '<div class="msg warn" style="margin-top:8px;text-align:left">Điểm của em dưới ' + String(info.reLow).replace('.', ',') + '. Nếu giáo viên cho <b>làm thêm 1 lần</b>, em mở lại đúng link đề này để làm bài mới.</div>';
+      if (!PREVIEW) h += '<p style="margin:14px 0 0"><a class="btn" href="' + diemLink() + '">📋 Xem điểm tất cả các bài em đã làm</a></p>';
     }
     h += '</div>';
     if (r.review && S.book) {

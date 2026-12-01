@@ -251,7 +251,7 @@
     if ($('#s_bkAuto')) { $('#s_bkAuto').checked = s.bkAuto !== false; $('#s_bkLockL').checked = !!s.bkLockL; $('#s_bkLockSec').checked = !!s.bkLockSec; }
     $('#s_nav').value = s.navMode === 'free' ? 'free' : 'strict'; $('#s_ftime').value = s.freeTime === 'total' ? 'total' : 'none'; $('#s_tmin').value = s.totalMin || '';
     navUI();
-    $('#s_shuffleOpts').checked = s.shuffleOpts !== false; $('#s_same').checked = !!s.sameForAll; $('#s_showScore').checked = s.showScore !== false;
+    $('#s_shuffleOpts').checked = s.shuffleOpts !== false; $('#s_same').checked = !!s.sameForAll; $('#s_showScore').checked = s.showScore !== false; $('#s_lookup').checked = s.lookup !== false;
     $('#s_full').checked = s.fullscreen !== false; $('#s_mssv').checked = !!s.requireMssv;
     $('#s_roster').value = (s.roster || []).join('\n'); $('#s_note').value = s.note || '';
     const mu = s.music || {};
@@ -311,7 +311,7 @@
       navMode: $('#s_nav').value, freeTime: $('#s_ftime').value, totalMin: +$('#s_tmin').value || 0,
       audioPlays: $('#s_plays') ? +$('#s_plays').value : 1, toeic: $('#s_toeic') ? $('#s_toeic').checked : false,
       bkAuto: $('#s_bkAuto') ? $('#s_bkAuto').checked : true, bkLockL: $('#s_bkLockL') ? $('#s_bkLockL').checked : false, bkLockSec: $('#s_bkLockSec') ? $('#s_bkLockSec').checked : false,
-      shuffleOpts: $('#s_shuffleOpts').checked, sameForAll: $('#s_same').checked, showScore: $('#s_showScore').checked,
+      shuffleOpts: $('#s_shuffleOpts').checked, sameForAll: $('#s_same').checked, showScore: $('#s_showScore').checked, lookup: $('#s_lookup').checked,
       fullscreen: $('#s_full').checked, requireMssv: $('#s_mssv').checked,
       roster: $('#s_roster').value.split(/\r?\n/).map(x => x.replace(/\t/g, ' ').trim()).filter(Boolean), note: $('#s_note').value.trim(),
       music: $('#s_music').value.trim() ? { url: $('#s_music').value.trim(), vol: +$('#s_musicVol').value || 35, allowMute: $('#s_musicMute').checked } : null
@@ -415,9 +415,21 @@
     const link = studentLink(id);
     if (!/^https?:/.test(link)) return '<div class="msg warn" style="margin-top:14px">Đề đã lưu (mã đề <b class="mono">' + esc(id) + '</b>) nhưng chưa tạo được link: ứng dụng đang chạy bản đóng gói sẵn mà chưa cài địa chỉ trang web online. Hãy mở trang giáo viên trên trình duyệt để lấy link, hoặc liên hệ thầy Lê Duy Nam.</div>';
     return '<div class="msg ok" style="margin-top:14px"><b>Link gửi cho học sinh</b> (mã đề <span class="mono">' + esc(id) + '</span>) — mỗi em mở link sẽ nhận một đề riêng:</div>' +
-      '<div class="linkbox"><input type="text" readonly value="' + esc(link) + '" id="linkVal"><button class="btn primary" id="btnCopy">Sao chép</button><a class="btn" href="' + esc(link) + '" target="_blank">Mở thử</a></div>';
+      '<div class="linkbox"><input type="text" readonly value="' + esc(link) + '" id="linkVal"><button class="btn primary" id="btnCopy">Sao chép</button><a class="btn" href="' + esc(link) + '" target="_blank">Mở thử</a></div>' +
+      lookupHtml();
   }
-  function bindCopy() { const b = $('#btnCopy'); if (b) b.onclick = () => { const v = $('#linkVal'); v.select(); (navigator.clipboard ? navigator.clipboard.writeText(v.value) : Promise.reject()).then(() => toast('Đã sao chép link', 'ok')).catch(() => { document.execCommand('copy'); toast('Đã sao chép link', 'ok'); }); }; }
+  // v3.1: link trang "Xem điểm" — học sinh nhập Họ tên + Lớp để xem điểm, số câu đúng / sai của tất cả các bài đã làm
+  function lookupLink() { return studentLink('X').replace(/thi\.html\?e=X&?/, 'diem.html?').replace(/\?$/, ''); }
+  function lookupHtml() {
+    const l = lookupLink(); if (!/^https?:/.test(l)) return '';
+    return '<div class="hint" style="margin:10px 0 4px"><b>Link xem điểm</b> (dùng chung cho mọi đề, gửi 1 lần cho cả lớp) — học sinh nhập Họ tên + Lớp để xem lại điểm, số câu đúng / sai của tất cả các bài đã làm:</div>' +
+      '<div class="linkbox"><input type="text" readonly value="' + esc(l) + '" id="lookVal"><button class="btn" id="btnCopyLook">Sao chép</button><a class="btn" href="' + esc(l) + '" target="_blank">Mở thử</a></div>';
+  }
+  function bindCopy() {
+    const c = $('#btnCopyLook'); if (c) c.onclick = () => { const v = $('#lookVal'); v.select(); (navigator.clipboard ? navigator.clipboard.writeText(v.value) : Promise.reject()).then(() => toast('Đã sao chép link xem điểm', 'ok')).catch(() => { document.execCommand('copy'); toast('Đã sao chép link xem điểm', 'ok'); }); };
+    bindCopy0();
+  }
+  function bindCopy0() { const b = $('#btnCopy'); if (b) b.onclick = () => { const v = $('#linkVal'); v.select(); (navigator.clipboard ? navigator.clipboard.writeText(v.value) : Promise.reject()).then(() => toast('Đã sao chép link', 'ok')).catch(() => { document.execCommand('copy'); toast('Đã sao chép link', 'ok'); }); }; }
   $('#btnSave').onclick = async () => {
     if (!needConn()) return;
     if (!banks.length) return toast('Chưa có ngân hàng câu hỏi', 'bad');
@@ -459,6 +471,9 @@
       try { await api(conf().api, { action: 'deleteExam', key: conf().key, examId: b.dataset.delx }); loadExams(); } catch (e) { toast(e.message, 'bad'); }
     });
   }
+  function showLookBox() { const b = $('#lookBox'); if (b) { b.innerHTML = conf().api ? lookupHtml() : ''; bindCopy(); } }
+  document.querySelectorAll('.tab[data-tab="results"]').forEach(t => t.addEventListener('click', showLookBox));
+  setTimeout(showLookBox, 0);
   $('#btnReloadExams').onclick = loadExams;
   async function editExam(id) {
     try {

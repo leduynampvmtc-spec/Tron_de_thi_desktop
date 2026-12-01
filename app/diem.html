@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Xem điểm các bài đã làm</title>
+<meta name="description" content="Học sinh xem lại điểm, số câu đúng / sai của các bài đã làm — phần mềm Trộn đề thi Online của Lê Duy Nam, GV Trường Cao đẳng Dầu khí">
+<meta name="robots" content="noindex">
+<link rel="icon" href="img/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+<style>
+  .dz { max-width: 760px; margin: 22px auto; }
+  .sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  .sum div { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-align: center; min-width: 0; }
+  .sum b { display: block; font-size: 1.55rem; color: var(--brand); line-height: 1.2; }
+  .sum span { font-size: .8rem; color: var(--muted); }
+  .att { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: 14px; margin-top: 10px; background: var(--card); }
+  .att h3 { margin: 0; font-size: 1.02rem; overflow-wrap: anywhere; }
+  .att .meta { font-size: .82rem; color: var(--muted); margin-top: 2px; }
+  .att .sc { text-align: right; font-size: 1.9rem; font-weight: 800; color: var(--brand); line-height: 1; white-space: nowrap; }
+  .att .sc small { font-size: .9rem; color: var(--muted); font-weight: 600; }
+  .att .sc.low { color: var(--bad); }
+  .att .row2 { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { padding: 4px 10px; border-radius: 999px; font-size: .84rem; background: var(--soft); border: 1px solid var(--line); white-space: nowrap; }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .chip.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+  .chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .bar { grid-column: 1 / -1; display: flex; height: 7px; border-radius: 99px; overflow: hidden; background: var(--line); }
+  .bar i { display: block; height: 100%; } .bar .o { background: var(--ok); } .bar .x { background: var(--bad); }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  @media (max-width: 480px) { .att .sc { font-size: 1.6rem; } .sum b { font-size: 1.3rem; } }
+</style>
+</head>
+<body>
+<header class="topbar"><div class="wrap"><span class="brand"><span class="logo">Q</span><span>Xem điểm các bài đã làm<small>Trường Cao đẳng Dầu khí</small></span></span></div></header>
+<div class="wrap dz" id="app"><p class="muted">Đang tải…</p></div>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/diem.js"></script>
+</body>
+</html>

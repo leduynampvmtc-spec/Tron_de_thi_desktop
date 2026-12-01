@@ -230,3 +230,11 @@ img.drvimg { max-width: 100%; height: auto; display: block; margin: 6px auto; bo
 .tbl td.dupY, .dupY { background: #fff066; color: #3a2a00; }
 /* v2.6: bảng kết quả — tên học sinh trên một dòng */
 #resTbl td:nth-child(2) { white-space: nowrap; }
+
+/* v3.1: số câu Đúng / Sai / Bỏ trống */
+.cntchips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:6px 0 0; }
+.cntchips span { padding:6px 12px; border-radius:999px; font-size:.95rem; border:1px solid var(--line); background:var(--soft); }
+.cntchips span b { font-size:1.08rem; }
+.cntchips .ok { background:var(--ok-bg); color:var(--ok); border-color:transparent; }
+.cntchips .bad { background:var(--bad-bg); color:var(--bad); border-color:transparent; }
+.cntchips .skip { color:var(--muted); }

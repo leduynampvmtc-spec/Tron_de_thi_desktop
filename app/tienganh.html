@@ -179,6 +179,7 @@
       </div>
       <div class="grid g4" style="margin-top:10px">
         <label class="check"><input type="checkbox" id="s_showScore" checked> Cho học sinh xem điểm sau khi nộp</label>
+        <label class="check"><input type="checkbox" id="s_lookup" checked> Cho học sinh tra cứu lại điểm bài này (trang <b>Xem điểm</b>: điểm, số câu đúng / sai)</label>
         <label class="check"><input type="checkbox" id="s_full" checked> Yêu cầu làm bài toàn màn hình</label>
         <label class="check"><input type="checkbox" id="s_mssv"> Bắt buộc nhập Mã số HSSV</label>
         <label class="check"><input type="checkbox" id="s_review"> Cho xem đáp án sau khi nộp</label>
@@ -219,6 +220,7 @@
     <div class="card">
       <div class="row"><h2 style="margin:0">Các đề đã tạo</h2><span class="spacer"></span><button class="btn sm" id="btnReloadExams">Tải lại</button></div>
       <div class="scroll" style="margin-top:10px;max-height:300px"><table class="tbl" id="examTbl"></table></div>
+      <div id="lookBox"></div>
     </div>
     <div class="card hide" id="resCard">
       <div class="row">
@@ -259,7 +261,7 @@
 
 <div class="modal-bg" id="modal"><div class="modal" id="modalBody"></div></div>
 
-<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.0</span></div></footer>
+<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.1</span></div></footer>
 
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>

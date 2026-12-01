@@ -1,5 +1,5 @@
 /* ================================================================
- * QuizApp PV College — Code.gs bản 3.0 (dán TOÀN BỘ file này vào Apps Script)
+ * QuizApp PV College — Code.gs bản 3.1 (dán TOÀN BỘ file này vào Apps Script)
  * Phần mềm được tạo bởi Lê Duy Nam — Giảng viên Trường Cao đẳng Dầu khí
  * ================================================================ */
 /* =====================================================================
@@ -59,6 +59,7 @@ function route_(req) {
     case 'start': return start_(req);
     case 'progress': return progress_(req);
     case 'submit': return submit_(req);
+    case 'myResults': return myResults_(req);
     case 'audio': return audio_(req);
     case 'uploadSpeech': return uploadSpeech_(req);
     // ---- Tệp âm thanh (đề Tiếng Anh) ----
@@ -280,13 +281,54 @@ function submit_(req) {
     sh.getRange(row, 8, 1, 2).setValues([['Đã nộp', now]]);
     sh.getRange(row, 14).setValue(viol);
     var outp = { score: null, submittedAt: now.getTime() };
-    if (st.showScore !== false) { outp.score = g.score; outp.right = g.mcRight; outp.mcCount = g.mcCount; outp.essayPending = g.essayPending; outp.scale = +st.scale || 10; }
+    if (st.showScore !== false) { outp.score = g.score; outp.right = g.mcRight; outp.mcCount = g.mcCount; outp.blank = g.mcBlank; outp.wrong = g.mcCount - g.mcRight - g.mcBlank; outp.essayPending = g.essayPending; outp.scale = +st.scale || 10; }
     outp.attemptNo = attemptNo; outp.maxAttempts = QC_maxAttempts(st);
     if (outp.maxAttempts > 0) outp.maxAttempts += +(extraGet_(r[1])[r[9]] || 0);
     if (st.showScore !== false && g.skills) { outp.skills = g.skills; outp.toeic = g.toeic || null; }
     if (st.showReview) outp.review = QC_review(exam, paper, g);
     return outp;
   });
+}
+
+/* ------------------- v3.1: Học sinh tra cứu điểm các bài đã làm ------------------- */
+// Khớp Họ tên + Lớp (không phân biệt hoa thường, dấu, khoảng trắng); bài có ghi Mã số HSSV thì phải nhập đúng mã.
+// Chỉ hiện điểm các đề giáo viên cho xem điểm (Cho học sinh xem điểm + Cho tra cứu lại điểm).
+function myResults_(req) {
+  var clean = function (v, n) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, n); };
+  var hoTen = clean(req.hoTen, 80), lop = clean(req.lop, 40), mssv = clean(req.mssv, 30);
+  if (hoTen.length < 3 || hoTen.indexOf(' ') < 0) throw new Error('Vui lòng nhập đầy đủ Họ và tên (có dấu)');
+  if (!lop) throw new Error('Vui lòng nhập Lớp');
+  var nk = function (s) { return QC_normName(s).replace(/[^A-Z0-9]/g, ''); };
+  var nm = QC_normName(hoTen), nl = nk(lop), ns = nk(mssv);
+  var exams = {}, hiddenMssv = 0, list = [];
+  var exOf = function (id) {
+    if (!(id in exams)) { try { exams[id] = loadExam_(id); } catch (e) { exams[id] = null; } }
+    return exams[id];
+  };
+  rows_(sheet_(SH_RES, RES_HEAD)).forEach(function (r) {
+    if (QC_normName(r[2]) !== nm || nk(r[3]) !== nl) return;
+    if (String(r[4] || '').trim() && nk(r[4]) !== ns) { hiddenMssv++; return; }
+    var ex = exOf(r[1]), st = ex ? ex.settings || {} : {}, info = ex ? ex.info || {} : {};
+    var o = { examId: r[1], title: ex ? (ex.title || info.mon || 'Bài kiểm tra') : 'Bài kiểm tra (đề đã xóa)', loai: info.loai || '', mon: info.mon || '',
+      lan: +r[19] || 1, at: r[13] instanceof Date ? r[13].getTime() : r[13], secs: +r[14] || 0, kind: ex && ex.kind === 'en' ? 'en' : 'subject' };
+    if (st.showScore === false || st.lookup === false) { o.hidden = true; list.push(o); return; }
+    o.score = r[5]; o.scale = +st.scale || 10; o.right = +r[6] || 0; o.total = +r[7] || 0; o.essay = String(r[11] || '');
+    o.blank = null;
+    try {
+      var d = JSON.parse(r[17]).d || [], b = 0;
+      d.forEach(function (x) {
+        if (!Array.isArray(x)) return;
+        if (x.length >= 4 && typeof x[3] === 'number') { if (!x[2] || !x[2].length) b++; }                     // trắc nghiệm
+        else if (x.length >= 4 && Array.isArray(x[3])) { if (!(x[2] || []).some(function (t) { return String(t || '').trim(); })) b++; } // điền khuyết
+      });
+      o.blank = b;
+    } catch (e) { o.blank = null; }
+    o.wrong = o.blank == null ? null : Math.max(0, o.total - o.right - o.blank);
+    try { var sk = r[20] ? JSON.parse(r[20]) : null; if (sk) { o.skills = sk.s; o.toeic = sk.t; } } catch (e) { /* bỏ qua */ }
+    list.push(o);
+  });
+  list.sort(function (a, b) { return (+b.at || 0) - (+a.at || 0); });
+  return { hoTen: hoTen, lop: lop, results: list, hiddenMssv: hiddenMssv, serverNow: Date.now() };
 }
 
 /* ------------------------------- Kết quả -------------------------------- */
@@ -431,7 +473,7 @@ function caiDat() {
  * core.js — Lõi trộn đề / chấm điểm (dùng chung cho trình duyệt và
  * máy chủ Google Apps Script). Phần mềm: Lê Duy Nam — GV Trường CĐ Dầu khí
  * ===================================================================== */
-var QC_VERSION = '3.0';
+var QC_VERSION = '3.1';
 
 function QC_hash(str) {
   var h1 = 0xdeadbeef ^ 0, h2 = 0x41c6ce57 ^ 0;
@@ -666,7 +708,7 @@ function QC_publicPaper(exam, paper) {
 function QC_grade(exam, paper, answers, essayScores) {
   var st = exam.settings || {};
   var scale = +st.scale || 10;
-  var res = { mcRight: 0, mcCount: 0, essayCount: 0, earned: 0, max: 0, mcEarned: 0, essayEarned: 0, essayMax: 0, essayPending: 0, details: [] };
+  var res = { mcRight: 0, mcCount: 0, mcBlank: 0, essayCount: 0, earned: 0, max: 0, mcEarned: 0, essayEarned: 0, essayMax: 0, essayPending: 0, details: [] };
   essayScores = essayScores || {};
   paper.items.forEach(function (it, i) {
     var q = exam.banks[it.b].questions[it.q];
@@ -678,6 +720,7 @@ function QC_grade(exam, paper, answers, essayScores) {
       chosen.sort(); var corr = q.correct.slice().sort();
       var ok = chosen.length === corr.length && chosen.every(function (x, k) { return x === corr[k]; });
       if (ok) { res.mcRight++; res.mcEarned += it.pts; }
+      if (!chosen.length) res.mcBlank++;
       res.details.push({ type: 'mc', b: it.b, q: it.q, chosen: chosen, correct: corr, ok: ok, pts: it.pts, earned: ok ? it.pts : 0 });
     } else if (q.type === 'fill') {
       res.mcCount++;
@@ -689,6 +732,7 @@ function QC_grade(exam, paper, answers, essayScores) {
       var nOk = oks.filter(Boolean).length;
       var earnedF = Math.round(it.pts * nOk / q.blanks.length * 100) / 100;
       if (nOk === q.blanks.length) res.mcRight++;
+      if (!given.some(function (x) { return String(x == null ? '' : x).trim(); })) res.mcBlank++;
       res.mcEarned += earnedF;
       res.details.push({ type: 'fill', b: it.b, q: it.q, given: q.blanks.map(function (_, k) { return String(given[k] == null ? '' : given[k]).slice(0, 300); }), oks: oks, ok: nOk === q.blanks.length, pts: it.pts, earned: earnedF });
     } else {
