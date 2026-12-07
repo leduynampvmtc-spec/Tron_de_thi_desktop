@@ -86,8 +86,37 @@
       saveBanks();
     });
   }
-  async function handleFiles(files) {
-    const msg = $('#parseMsg'); msg.innerHTML = '';
+  async function handleFiles(files, keepMsg) {
+    const msg = $('#parseMsg'); if (!keepMsg) msg.innerHTML = '';
+    // v3.3: file nén .zip / .rar chứa cả bộ câu hỏi → giải nén ngay trên máy, mỗi file Word / PDF bên trong = 1 ngân hàng
+    const arch = Array.from(files).filter(f => /\.(zip|rar)$/i.test(f.name));
+    if (arch.length) {
+      const rest = Array.from(files).filter(f => !/\.(zip|rar)$/i.test(f.name)), inner = [], book = [];
+      for (const z of arch) {
+        msg.innerHTML += '<div class="msg info" data-unz>Đang giải nén ' + esc(z.name) + '…</div>';
+        try {
+          const all = await QuizArchive.extract(z);
+          const docx = all.filter(f => /\.docx$/i.test(f.name)), pdf = all.filter(f => /\.pdf$/i.test(f.name)), doc = all.filter(f => /\.doc$/i.test(f.name));
+          const media = all.filter(f => /\.(mp3|m4a|wav|ogg|aac)$/i.test(f.name));
+          if (EN && window.QuizBook && !docx.length && (pdf.length || media.length)) {
+            // bộ đề TOEIC nguyên bộ (PDF đề + file nghe + đáp án)
+            if (/\.zip$/i.test(z.name)) book.push(z); else book.push.apply(book, all);
+            msg.innerHTML += '<div class="msg ok">📦 ' + esc(z.name) + ': ' + all.length + ' file (PDF đề, file nghe, đáp án) — mở cửa sổ <b>Nạp đề nguyên bộ</b>.</div>';
+          } else {
+            const pick = docx.concat(pdf).sort((a1, b1) => (a1.relPath || a1.name).localeCompare(b1.relPath || b1.name, 'vi', { numeric: true }));
+            inner.push.apply(inner, pick);
+            msg.innerHTML += '<div class="msg ok">📦 ' + esc(z.name) + ': giải nén được <b>' + docx.length + ' file Word</b>' + (pdf.length ? ', <b>' + pdf.length + ' PDF</b>' : '') + ' → mỗi file là 1 ngân hàng câu hỏi.' +
+              (doc.length ? '<br>⚠ ' + doc.length + ' file .doc (Word 97–2003) không đọc được — mở bằng Word, Lưu thành .docx: ' + doc.slice(0, 5).map(f => esc(f.name)).join(', ') + (doc.length > 5 ? '…' : '') : '') +
+              (EN && media.length ? '<br>Có ' + media.length + ' file nghe: tải lên ở “Xem / sửa” → File nghe của từng ngân hàng.' : '') +
+              (!pick.length ? '<br>⚠ Không có file Word / PDF nào trong file nén.' : '') + '</div>';
+          }
+        } catch (e) { msg.innerHTML += '<div class="msg bad">' + esc(z.name) + ': ' + esc(e.message || e) + '</div>'; }
+        const w = msg.querySelector('[data-unz]'); if (w) w.remove();
+      }
+      if (rest.length || inner.length) await handleFiles(rest.concat(inner), true);
+      if (book.length) QuizBook.openImport(bookCtx, book);
+      return;
+    }
     const bookFiles = [];   // v3.0: trang Tiếng Anh — PDF scan / đề ETS, .zip, file nghe → cửa sổ "Đề TOEIC nguyên bộ"
     for (const f of files) {
       const isPdf = /\.pdf$/i.test(f.name), isDocx = /\.docx$/i.test(f.name);
@@ -239,7 +268,7 @@
     if (!$('#i_hinhThuc').value) $('#i_hinhThuc').value = 'Mô đun';
     $('#i_loaiKhac').classList.toggle('hide', $('#i_loai').value !== '__other');
     const s = draft.settings || {};
-    $('#s_sec').value = s.sec != null ? s.sec : 60; $('#s_order').value = s.order || 'mix'; $('#s_scale').value = s.scale || 10;
+    $('#s_sec').value = s.sec != null ? s.sec : 60; $('#s_order').value = s.order || 'mix'; $('#s_repeat').value = String(s.repeat || 1); $('#s_scale').value = s.scale || 10;
     $('#s_round').value = String(s.round || 0.1); $('#s_maxV').value = s.maxViolations != null ? s.maxViolations : 3;
     $('#s_from').value = s.openFrom || ''; $('#s_to').value = s.openTo || ''; $('#s_end').value = s.endAt || '';
     const ma = QuizCore.maxAttempts(s);
@@ -277,6 +306,7 @@
   }
   ['s_nav', 's_ftime'].forEach(id => $('#' + id).addEventListener('change', () => { navUI(); readForm(); summarize(); }));
   $('#s_tmin').addEventListener('input', () => { readForm(); summarize(); });
+  ['s_repeat', 's_order', 's_sec'].forEach(id => $('#' + id).addEventListener('change', () => { readForm(); summarize(); }));
   const tsOf = (v) => { if (!v) return 0; const t = new Date(v).getTime(); return isNaN(t) ? 0 : t; };
   function winSummary() {
     const f = $('#s_from').value, t = $('#s_to').value, e = $('#s_end').value;
@@ -304,7 +334,7 @@
   function readForm() {
     INFO_FIELDS.forEach(k => { const el = $('#i_' + k); if (el) draft.info[k] = el.value.trim(); });
     draft.settings = {
-      sec: +$('#s_sec').value || 0, order: $('#s_order').value, scale: +$('#s_scale').value || 10, round: +$('#s_round').value || 0.1,
+      sec: +$('#s_sec').value || 0, order: $('#s_order').value, repeat: +$('#s_repeat').value || 1, scale: +$('#s_scale').value || 10, round: +$('#s_round').value || 0.1,
       maxViolations: +$('#s_maxV').value || 0, openFrom: $('#s_from').value, openTo: $('#s_to').value, endAt: $('#s_end').value,
       openFromTs: tsOf($('#s_from').value), openToTs: tsOf($('#s_to').value), endAtTs: tsOf($('#s_end').value),
       maxAttempts: $('#s_unlim').checked ? 0 : Math.max(1, +$('#s_maxA').value || 1), unlimited: $('#s_unlim').checked,
@@ -396,7 +426,8 @@
     let sec = 0, unl = false, pts = 0, ranged = draft.groups.some(g => /-/.test(String(g.count || '')));
     p.items.forEach(it => { if (it.sec > 0) sec += it.sec; else unl = true; pts += it.pts; });
     const es = p.items.filter(it => exam.banks[it.b].questions[it.q].type === 'essay').length;
-    $('#groupSum').innerHTML = '<span>Tổng: <b>' + (ranged ? '~' : '') + p.items.length + ' câu</b></span>' + (es ? '<span>(' + es + ' tự luận)</span>' : '') +
+    const rpt = +exam.settings.repeat || 1;
+    $('#groupSum').innerHTML = '<span>Tổng: <b>' + (ranged ? '~' : '') + p.items.length + ' câu</b>' + (rpt > 1 && p.items.length ? ' (' + (p.items.length / rpt) + ' câu × ' + rpt + ' lần)' : '') + '</span>' + (es ? '<span>(' + es + ' tự luận)</span>' : '') +
       '<span>' + (free ? 'Chế độ <b>Tự do</b> · thời gian cả bài: <b>' + (lim ? fmtDur(lim) : 'không giới hạn (ôn tập)') + '</b>' : 'Thời gian tối đa: <b>' + (unl ? 'không giới hạn' : fmtDur(sec)) + '</b>') + '</span><span>Tổng điểm thô: <b>' + pts + '</b> → quy về thang ' + (draft.settings.scale || 10) + '</span>';
   }
   $('#btnNew').onclick = () => { if (!confirm('Bắt đầu đề mới? (Cấu hình hiện tại sẽ được làm mới, ngân hàng vẫn giữ)')) return; draft = newDraft(draft.info.gv); LS.set(K.draft, draft); fillForm(); renderGroups(); $('#linkOut').innerHTML = ''; };

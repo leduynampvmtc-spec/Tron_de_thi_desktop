@@ -275,7 +275,7 @@
     stopAudio(); stopRec();
     S.idx = i; saveLocal(); sendProgress();
     const it = S.items[i], n = S.items.length;
-    $('#qpos').textContent = 'Câu ' + (i + 1) + ' / ' + n;
+    $('#qpos').textContent = 'Câu ' + (i + 1) + ' / ' + n + (it.rep ? ' · lượt ' + it.rep : '');
     $('#progbar').style.width = ((FREE() ? answeredCount() : i) / n * 100) + '%';
     $('#vbadge').textContent = S.violations ? 'Vi phạm: ' + S.violations : 'Đang làm bài';
     $('#vbadge').className = 'pill ' + (S.violations ? 'bad' : 'ok');

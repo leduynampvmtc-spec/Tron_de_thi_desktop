@@ -2,7 +2,7 @@
  * core.js — Lõi trộn đề / chấm điểm (dùng chung cho trình duyệt và
  * máy chủ Google Apps Script). Phần mềm: Lê Duy Nam — GV Trường CĐ Dầu khí
  * ===================================================================== */
-var QC_VERSION = '3.2';
+var QC_VERSION = '3.3';
 
 function QC_hash(str) {
   var h1 = 0xdeadbeef ^ 0, h2 = 0x41c6ce57 ^ 0;
@@ -142,6 +142,7 @@ function QC_buildPaper(exam, seedStr) {
         var sec = (q.sec != null && q.sec !== '') ? +q.sec : (g.sec != null && g.sec !== '' ? +g.sec : (st.sec != null && st.sec !== '' ? +st.sec : 60));
         var pts = (q.pts != null && q.pts !== '') ? +q.pts : (g.pts != null && g.pts !== '' ? +g.pts : 1);
         var it = { b: g.bank, q: qi, g: gi, perm: perm, sec: sec, pts: pts };
+        if (q.type === 'mc' && !isBook && st.shuffleOpts !== false && g.shuffleOpts !== false && q.skill !== 'L') it._sh = 1;
         if (q.g != null) it.grp = g.bank + ':' + q.g;
         return it;
       });
@@ -151,7 +152,36 @@ function QC_buildPaper(exam, seedStr) {
   });
   var allUnits = [].concat.apply([], blocks);
   if ((st.order === 'mix' || !st.order) && !anyBook) QC_shuffle(allUnits, rnd);
-  return { items: [].concat.apply([], allUnits) };
+  // v3.3: LẶP LẠI MỖI CÂU (luyện tập cho nhớ) — làm hết 1 lượt rồi gặp lại từng câu; mỗi lượt trộn lại thứ tự và phương án
+  var rep = Math.max(1, Math.min(10, parseInt(st.repeat, 10) || 1));
+  var rounds = [allUnits];
+  if (rep > 1 && !anyBook) {
+    for (var r = 2; r <= rep; r++) {
+      var cp = allUnits.map(function (u) {
+        return u.map(function (it) {
+          var c = {}; for (var k0 in it) c[k0] = it[k0];
+          c.rep = r;
+          if (c.grp) c.grp = c.grp + '#' + r;   // đoạn dùng chung của lượt sau là một nhóm riêng
+          if (it._sh && it.perm) {
+            var q = exam.banks[it.b].questions[it.q], pin = q.pin || [], base = it.perm.map(function (_, i) { return i; });
+            var free = base.filter(function (i) { return !pin[i]; }), shp = QC_shuffle(free.slice(), rnd), kk = 0;
+            c.perm = base.map(function (i) { return pin[i] ? i : shp[kk++]; });
+          }
+          return c;
+        });
+      });
+      if (st.order !== 'keep') {
+        QC_shuffle(cp, rnd);
+        // tránh gặp lại ngay câu vừa làm ở cuối lượt trước
+        var lastPrev = rounds[rounds.length - 1], tail = lastPrev[lastPrev.length - 1];
+        if (cp.length > 1 && tail && cp[0][0].b === tail[0].b && cp[0][0].q === tail[0].q) { var tmp = cp[0]; cp[0] = cp[1]; cp[1] = tmp; }
+      }
+      rounds.push(cp);
+    }
+  }
+  var items = [].concat.apply([], [].concat.apply([], rounds));
+  items.forEach(function (it) { delete it._sh; });
+  return { items: items };
 }
 
 /** Link nghe: tên file đã tải lên (bank.audio) hoặc link Google Drive / mp3 */
@@ -211,6 +241,7 @@ function QC_publicPaper(exam, paper) {
     var bank = exam.banks[it.b];
     var q = bank.questions[it.q];
     var o = { type: q.type, stem: q.stem, sec: it.sec, pts: it.pts };
+    if (it.rep) o.rep = it.rep;
     if (q.skill) o.skill = q.skill;
     if (bank.book) { o.bk = it.b; o.num = q.num; o.part = q.part; o.page = q.page == null ? null : q.page; }
     if (q.type === 'mc') {
