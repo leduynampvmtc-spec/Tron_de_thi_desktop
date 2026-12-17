@@ -2,8 +2,11 @@
  * Trộn đề thi Online — bản ứng dụng Windows / macOS (Electron)
  * Phần mềm được tạo bởi Lê Duy Nam — Giảng viên Trường Cao đẳng Dầu khí
  *
- * - Mở trang web phần mềm (siteUrl trong app-config.json) => luôn là bản mới nhất.
- *   Mất mạng / chưa điền siteUrl => dùng bản trang web đóng gói sẵn trong thư mục app/.
+ * - Mở trang web phần mềm (siteUrl trong app-config.json) => luôn là bản mới nhất (tự cập nhật,
+ *   không cần tải bản cài mới). Mất mạng / mạng treo quá 15 giây / chưa điền siteUrl => dùng bản trang
+ *   web đóng gói sẵn trong thư mục app/ và hiện dòng báo "đang dùng bản ngoại tuyến".
+ * - v3.5: lần đầu mở trang online, tự chuyển dữ liệu đã lưu trong bản đóng gói (ngân hàng câu hỏi,
+ *   cài đặt máy chủ, đề đang soạn…) sang trang online để giáo viên không bị "mất" dữ liệu.
  * - Trang làm bài (thi.html): bật chống chụp/quay màn hình của hệ điều hành
  *   (Windows 10 2004+ / 11: cửa sổ bị loại khỏi ảnh chụp, Snipping Tool, quay màn hình, chia sẻ Teams/Zoom).
  * ===================================================================== */
@@ -36,7 +39,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.mp3': 'audio/mpeg'
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.mp3': 'audio/mpeg', '.mjs': 'text/javascript; charset=utf-8', '.pdf': 'application/pdf'
 };
 
 function serveLocal(request) {
@@ -68,8 +71,67 @@ function protect(win, url) {
 
 const webPrefs = () => ({ contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: !!cfg.devTools, spellcheck: false });
 
+/* ---------- v3.5: tự cập nhật = mở trang online; mất mạng => bản cài sẵn ---------- */
+const OFFLINE_BAR = (retry) => `(function(){try{if(document.getElementById('tdtOffline'))return;var d=document.createElement('div');d.id='tdtOffline';
+d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:2147483646;background:#fff4d6;color:#7a4b00;border-top:1px solid #e5c56b;font:14px/1.4 system-ui,sans-serif;padding:7px 12px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap';
+d.innerHTML='📴 Không kết nối được trang web — đang dùng <b>bản đã cài sẵn trong máy</b> (có thể chưa có tính năng mới). <button id="tdtRetry" style="padding:4px 12px;border-radius:7px;border:1px solid #c79a2b;background:#fff;cursor:pointer">Thử lại</button>';
+document.body.appendChild(d);document.getElementById('tdtRetry').onclick=function(){location.href=${JSON.stringify(retry)};};}catch(e){}})();`;
+// Đọc toàn bộ dữ liệu đã lưu (localStorage + IndexedDB 'quizapp'/'kv') — trả về chuỗi JSON
+const DUMP_JS = `(async function(){var ls={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);ls[k]=localStorage.getItem(k);}
+var kv=await new Promise(function(res){var rq;try{rq=indexedDB.open('quizapp',1);}catch(e){return res([]);}
+rq.onupgradeneeded=function(){rq.result.createObjectStore('kv');};rq.onerror=function(){res([]);};
+rq.onsuccess=function(){try{var out=[];var c=rq.result.transaction('kv').objectStore('kv').openCursor();c.onsuccess=function(){var cu=c.result;if(cu){out.push([cu.key,cu.value]);cu.continue();}else{rq.result.close();res(out);}};c.onerror=function(){res(out);};}catch(e){res([]);}};});
+return JSON.stringify({ls:ls,kv:kv});})()`;
+// Ghi vào trang online những mục CHƯA có (không đè dữ liệu đã có) — trả về số mục đã chép
+const RESTORE_JS = (json) => `(async function(){var d=JSON.parse(${JSON.stringify(json)}),n=0;
+Object.keys(d.ls||{}).forEach(function(k){if(localStorage.getItem(k)===null){localStorage.setItem(k,d.ls[k]);n++;}});
+n+=await new Promise(function(res){var rq;try{rq=indexedDB.open('quizapp',1);}catch(e){return res(0);}
+rq.onupgradeneeded=function(){rq.result.createObjectStore('kv');};rq.onerror=function(){res(0);};
+rq.onsuccess=function(){var db=rq.result,m=0,list=d.kv||[];if(!list.length){db.close();return res(0);}var t=db.transaction('kv','readwrite'),st=t.objectStore('kv');
+list.forEach(function(p){var g=st.get(p[0]);g.onsuccess=function(){if(g.result===undefined){st.put(p[1],p[0]);m++;}};});
+t.oncomplete=function(){db.close();res(m);};t.onerror=function(){res(m);};};});
+return n;})()`;
+const MIG_FLAG = () => path.join(app.getPath('userData'), 'da-chuyen-du-lieu-sang-trang-online.txt');
+let migrating = false;
+async function migrateToSite(win) {
+  if (!SITE || migrating) return;
+  try { if (fs.existsSync(MIG_FLAG())) return; } catch (e) { return; }
+  migrating = true;
+  let hidden = null;
+  try {
+    hidden = new BrowserWindow({ show: false, webPreferences: webPrefs() });
+    await hidden.loadURL(LOCAL + 'huong-dan.html');
+    const dump = await hidden.webContents.executeJavaScript(DUMP_JS, true);
+    const d = JSON.parse(dump || '{}');
+    let n = 0;
+    if ((d.kv && d.kv.length) || (d.ls && Object.keys(d.ls).length)) n = await win.webContents.executeJavaScript(RESTORE_JS(dump), true);
+    fs.writeFileSync(MIG_FLAG(), 'Đã chuyển ' + n + ' mục lúc ' + new Date().toISOString() + '\n');
+    if (n > 0 && !win.isDestroyed()) win.webContents.reload();
+  } catch (e) { /* lần sau thử lại */ }
+  finally { migrating = false; try { if (hidden && !hidden.isDestroyed()) hidden.destroy(); } catch (e) { /* bỏ qua */ } }
+}
+
 function wire(win) {
   const wc = win.webContents;
+  let fellBack = null, loadTimer = null;
+  const clearTimer = () => { if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; } };
+  const fallBack = (url) => {
+    clearTimer();
+    const rest = (url && SITE && url.startsWith(SITE) ? url.slice(SITE.length) : '') || 'index.html';
+    fellBack = SITE + rest;
+    win.loadURL(LOCAL + rest);
+  };
+  wc.on('did-start-navigation', (e) => {
+    if (!e || !e.isMainFrame || !SITE || !e.url || !e.url.startsWith(SITE)) return;
+    clearTimer();
+    loadTimer = setTimeout(() => { if (!win.isDestroyed() && wc.isLoadingMainFrame()) { wc.stop(); fallBack(e.url); } }, 15000);   // mạng treo
+  });
+  wc.on('did-finish-load', () => {
+    clearTimer();
+    const u = wc.getURL();
+    if (u.startsWith(LOCAL) && SITE && fellBack) wc.executeJavaScript(OFFLINE_BAR(fellBack)).catch(() => {});
+    if (SITE && u.startsWith(SITE)) { fellBack = null; migrateToSite(win); }
+  });
   wc.setWindowOpenHandler(({ url }) => {
     if (isOurs(url)) {
       return { action: 'allow', overrideBrowserWindowOptions: { width: 1200, height: 840, icon: ICON, title: APP_TITLE, backgroundColor: '#0b3d5c', webPreferences: webPrefs() } };
@@ -86,10 +148,7 @@ function wire(win) {
   wc.on('did-navigate-in-page', (e, url) => protect(win, url));
   wc.on('did-fail-load', (e, code, desc, url, isMain) => {
     // mất mạng => chuyển sang bản đóng gói sẵn
-    if (isMain && SITE && url && url.startsWith(SITE) && code !== -3) {
-      const rest = url.slice(SITE.length) || 'index.html';
-      win.loadURL(LOCAL + rest);
-    }
+    if (isMain && SITE && url && url.startsWith(SITE) && code !== -3) fallBack(url);
   });
   // Chặn các phím mở công cụ nhà phát triển / tải lại khi đang làm bài
   wc.on('before-input-event', (e, input) => {
@@ -125,6 +184,8 @@ function buildMenu() {
     { label: 'Tệp', submenu: [
       { label: 'Trang chủ', accelerator: 'CmdOrCtrl+H', click: () => go('index.html') },
       { label: 'Trang giáo viên', accelerator: 'CmdOrCtrl+G', click: () => go('giaovien.html') },
+      { label: 'Sổ từ vựng TOEIC', accelerator: 'CmdOrCtrl+T', click: () => go('tuvung/index.html') },
+      { label: 'Đề Tiếng Anh (TOEIC)', click: () => go('tienganh.html') },
       { label: 'Hướng dẫn', click: () => go('huong-dan.html') },
       { type: 'separator' },
       isMac ? { role: 'close', label: 'Đóng cửa sổ' } : { role: 'quit', label: 'Thoát' }
@@ -150,7 +211,7 @@ function about() {
     type: 'info', title: 'Giới thiệu', icon: ICON, buttons: ['Đóng'],
     message: APP_TITLE + ' — phiên bản ' + app.getVersion(),
     detail: 'Phần mềm trộn đề trắc nghiệm, điền khuyết và tự luận.\n\nPhần mềm được tạo bởi ' + AUTHOR + '.\n\n' +
-      (SITE ? 'Đang dùng trang web: ' + SITE : 'Đang dùng bản đóng gói sẵn (chưa cấu hình địa chỉ trang web).')
+      (SITE ? 'Tự cập nhật: phần mềm mở trang web ' + SITE + ' nên luôn có tính năng mới nhất khi có mạng; mất mạng thì dùng bản đã cài sẵn trong máy.' : 'Đang dùng bản đóng gói sẵn (chưa cấu hình địa chỉ trang web).')
   });
 }
 

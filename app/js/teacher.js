@@ -16,6 +16,7 @@
     $$('.section').forEach(s => s.classList.toggle('on', s.id === 'sec-' + name));
     if (name === 'build') renderGroups();
     if (name === 'results') loadExams();
+    if (name === 'ai' && window.QuizAI) QuizAI.onShow();
     LS.set(K.tab, name);
   }
   $$('.tab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
@@ -83,6 +84,8 @@
           (s.audNeed ? '<span class="pill ' + (s.audHave < s.audNeed ? 'bad' : 'ok') + '">File nghe ' + s.audHave + '/' + s.audNeed + '</span>' : '')
         : '<span class="pill">' + s.mc + ' trắc nghiệm</span>' + (s.fi ? '<span class="pill">' + s.fi + ' điền khuyết</span>' : '') + (s.es ? '<span class="pill">' + s.es + ' tự luận</span>' : '')) +
         (s.warn ? '<span class="pill warn">' + s.warn + ' câu cần kiểm tra</span>' : '<span class="pill ok">Hợp lệ</span>') +
+        (b.aiGen ? '<span class="pill accent">🤖 AI soạn</span>' : b.questions.some(q => q.aiKey) ? '<span class="pill">🤖 có đáp án AI</span>' : '') +
+        (window.QuizAI && QuizAI.needKey(b).length ? '<button class="btn sm primary aibtn" data-aikey="' + i + '" title="Google Gemini chọn đáp án cho câu trắc nghiệm chưa có đáp án, viết đáp án gợi ý cho câu tự luận">🤖 Tạo đáp án (' + QuizAI.needKey(b).length + ')</button>' : '') +
         '<button class="btn sm" data-view="' + i + '">Xem / sửa</button><button class="btn sm danger" data-del="' + i + '">Xóa</button></div>';
     }).join('');
     $('#bankTotal').textContent = banks.length + ' ngân hàng · ' + total + ' câu dùng được';
@@ -90,6 +93,7 @@
     $$('[data-rename]', el).forEach(inp => inp.onchange = () => { banks[+inp.dataset.rename].name = inp.value.trim() || 'Ngân hàng'; saveBanks(); });
     $$('[data-view]', el).forEach(b => b.onclick = () => viewBank(+b.dataset.view));
     $$('[data-del]', el).forEach(b => b.onclick = () => deleteBanks([banks[+b.dataset.del].id]));
+    $$('[data-aikey]', el).forEach(b => b.onclick = (e) => { e.stopPropagation(); aiKeyFor(banks[+b.dataset.aikey], b); });
     $$('[data-sel]', el).forEach(cb => cb.onclick = (e) => { e.stopPropagation(); pickBank(+cb.dataset.sel, e.shiftKey ? 'range' : 'toggle'); });
     $$('.bank[data-row]', el).forEach(row => {
       row.addEventListener('mousedown', (e) => { if (e.shiftKey && !e.target.closest('input,button,select,textarea')) e.preventDefault(); });   // không bôi đen chữ khi Shift + bấm
@@ -134,6 +138,37 @@
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A') && banks.length) { e.preventDefault(); banks.forEach(b => bankSel.add(b.id)); renderBanks(); }
     else if (e.key === 'Escape' && bankSel.size) { bankSel.clear(); renderBanks(); }
   });
+  /* v3.6: 🤖 Google Gemini làm đáp án cho câu chưa có đáp án */
+  async function aiKeyFor(b, btn) {
+    if (!window.QuizAI) return;
+    if (!QuizAI.hasKey()) { toast('Chưa có mã Google Gemini (miễn phí) — thêm mã ở tab 🤖 AI soạn đề → ⚙️ Mã AI', 'warn'); QuizAI.openKey(); return; }
+    const t0 = btn ? btn.textContent : ''; if (btn) btn.disabled = true;
+    try {
+      const r = await QuizAI.keyBank(b, (d, n) => { if (btn) btn.textContent = '🤖 Đang tạo… ' + d + '/' + n; });
+      await saveBanks();
+      toast('Gemini đã làm đáp án: ' + r.mc + ' câu trắc nghiệm' + (r.es ? ', ' + r.es + ' câu tự luận' : '') + ' — bấm “Xem / sửa” kiểm tra lại', 'ok');
+    } catch (e) { if (btn) { btn.disabled = false; btn.textContent = t0; } toast('Chưa tạo được đáp án: ' + (e.message === 'NOKEY' ? 'chưa có mã Gemini' : e.message), 'bad'); }
+  }
+  /** Sau khi nạp: đề chưa có đáp án → tự nhờ AI làm đáp án (nếu đã có mã Gemini) */
+  async function autoKey(list, msg) {
+    if (!window.QuizAI) return;
+    const todo = list.filter(b => QuizAI.needKey(b).length);
+    if (!todo.length) return;
+    if (!QuizAI.hasKey()) {
+      msg.innerHTML += '<div class="msg info">🤖 ' + todo.map(b => esc(b.name)).join(', ') + ': có câu chưa có đáp án. Thêm <b>mã Google Gemini</b> (miễn phí, tab <b>🤖 AI soạn đề</b> → ⚙️ Mã AI) rồi bấm nút <b>🤖 Tạo đáp án</b> ở ngân hàng — AI sẽ tự làm đáp án; hoặc tự đánh đáp án ở “Xem / sửa”.</div>';
+      return;
+    }
+    for (const b of todo) {
+      const n = QuizAI.needKey(b).length;
+      const box = document.createElement('div'); box.className = 'msg info'; box.innerHTML = '🤖 ' + esc(b.name) + ': ' + n + ' câu chưa có đáp án — Google Gemini đang làm đáp án… <b data-p>0/' + n + '</b>';
+      msg.appendChild(box);
+      try {
+        const r = await QuizAI.keyBank(b, (d, m) => { const p = box.querySelector('[data-p]'); if (p) p.textContent = d + '/' + m; });
+        box.className = 'msg ok'; box.innerHTML = '🤖 ' + esc(b.name) + ': Gemini đã làm đáp án cho <b>' + r.mc + ' câu trắc nghiệm</b>' + (r.es ? ' và ' + r.es + ' câu tự luận (đáp án gợi ý)' : '') + (r.mc + r.es < n ? '; còn ' + (n - r.mc - r.es) + ' câu AI chưa chắc (câu có hình…) — thầy/cô tự đánh' : '') + '. Câu có đáp án AI được đánh dấu 🤖 — bấm “Xem / sửa” kiểm tra lại.';
+      } catch (e) { box.className = 'msg warn'; box.innerHTML = '🤖 ' + esc(b.name) + ': chưa tạo được đáp án bằng AI — ' + esc(e.message === 'NOKEY' ? 'chưa có mã Gemini' : e.message) + '. Bấm nút <b>🤖 Tạo đáp án</b> ở ngân hàng để thử lại.'; }
+      await saveBanks();
+    }
+  }
   async function handleFiles(files, keepMsg) {
     const msg = $('#parseMsg'); if (!keepMsg) msg.innerHTML = '';
     // v3.3: file nén .zip / .rar chứa cả bộ câu hỏi → giải nén ngay trên máy, mỗi file Word / PDF bên trong = 1 ngân hàng
@@ -165,6 +200,7 @@
       if (book.length) QuizBook.openImport(bookCtx, book);
       return;
     }
+    const added = [];
     const bookFiles = [];   // v3.0: trang Tiếng Anh — PDF scan / đề ETS, .zip, file nghe → cửa sổ "Đề TOEIC nguyên bộ"
     for (const f of files) {
       const isPdf = /\.pdf$/i.test(f.name), isDocx = /\.docx$/i.test(f.name);
@@ -188,12 +224,13 @@
         const r = await QuizDocx.parseDocx(buf, f.name.replace(/\.pdf$/i, '.docx'), { english: EN });
         if (!r.questions.length) { msg.innerHTML += '<div class="msg bad">' + esc(f.name) + ': không nhận ra câu hỏi nào. Kiểm tra định dạng “Câu 1:” hoặc bảng “1. | câu hỏi”.</div>'; continue; }
         const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: r.name, file: f.name, addedAt: Date.now(), questions: r.questions, groups: r.groups || [], audio: {} };
-        banks.push(b);
+        banks.push(b); added.push(b);
         const s = bankStats(b);
         msg.innerHTML += '<div class="msg ' + (s.warn || isPdf ? 'warn' : 'ok') + '">' + esc(f.name) + ': nhận ' + r.questions.length + ' câu (' + (EN ? ['L', 'R', 'W', 'S'].map(k => SKN[k] + ' ' + s.sk[k]).join(', ') + (s.sk.none ? ', chưa rõ kỹ năng ' + s.sk.none : '') + (r.groups && r.groups.length ? '; ' + r.groups.length + ' đoạn dùng chung' : '') : s.mc + ' trắc nghiệm, ' + s.fi + ' điền khuyết, ' + s.es + ' tự luận') + ')' + (EN && s.audNeed ? ' — cần tải ' + s.audNeed + ' file nghe (bấm “Xem / sửa” → File nghe)' : '') + (s.warn ? ' — ' + s.warn + ' câu cần kiểm tra (bấm “Xem / sửa”)' : '') + extra + '.' + r.warnings.map(w => '<br>⚠ ' + esc(w)).join('') + '</div>';
       } catch (e) { msg.innerHTML += '<div class="msg bad">' + esc(f.name) + ': ' + esc(e.message) + '</div>'; }
     }
     await saveBanks();
+    if (added.length) await autoKey(added, msg);
     if (bookFiles.length) {
       msg.innerHTML += '<div class="msg info">' + bookFiles.map(f => esc(f.name)).join(', ') + ': là đề dạng ảnh / bộ đề TOEIC — đã mở cửa sổ <b>Nạp đề nguyên bộ</b> (học sinh xem đúng trang đề gốc, tô phiếu trả lời).</div>';
       QuizBook.openImport(bookCtx, bookFiles);
@@ -222,14 +259,14 @@
           const gHead = gr && (qi === 0 || b.questions[qi - 1].g !== q.g) ? '<div class="gprev"><b>' + esc(gr.title || 'Đoạn dùng chung') + '</b>' + (gr.skill ? ' <span class="pill">' + SKN[gr.skill] + '</span>' : '') + (gr.audio ? ' ' + audChip(b, gr.audio) : '') + (gr.stem ? '<div class="gstem">' + gr.stem + '</div>' : '') + '</div>' : '';
           return gHead + '<div class="qprev' + (gr ? ' ing' : '') + (q.disabled ? ' off' : '') + (bad ? ' bad' : '') + '"><div class="head"><b>Câu ' + (qi + 1) + '</b>' +
             (q.skill ? '<span class="pill">' + SKN[q.skill] + '</span>' : '') +
-            '<span class="pill">' + (TYPEN[q.type] || q.type) + (q.type === 'speak' ? ' ≤' + (q.rec || 60) + 's' : '') + '</span>' + (q.audio ? audChip(b, q.audio) : '') + (q.warn ? '<span class="pill warn">' + esc(q.warn) + '</span>' : '') +
+            '<span class="pill">' + (TYPEN[q.type] || q.type) + (q.type === 'speak' ? ' ≤' + (q.rec || 60) + 's' : '') + '</span>' + (q.audio ? audChip(b, q.audio) : '') + (q.warn ? '<span class="pill warn">' + esc(q.warn) + '</span>' : '') + (q.aiKey ? '<span class="pill" title="Đáp án do Google Gemini làm — kiểm tra lại">🤖 đáp án AI</span>' : q.aiGen ? '<span class="pill">🤖 AI soạn</span>' : '') +
             '<span class="spacer"></span><label class="check"><input type="checkbox" data-use="' + qi + '"' + (q.disabled ? '' : ' checked') + '> Dùng</label>' +
             '<input type="number" class="mini" min="0" placeholder="giây" title="Thời gian riêng cho câu này (giây)" data-sec="' + qi + '" value="' + (q.sec != null ? q.sec : '') + '">' +
             '<input type="number" class="mini" min="0" step="0.25" placeholder="điểm" title="Điểm riêng cho câu này" data-pts="' + qi + '" value="' + (q.pts != null ? q.pts : '') + '"></div>' +
             '<div>' + (q.type === 'fill' ? q.stem.replace(/<span class="blank" data-b="(\d+)">[^<]*<\/span>/g, (m, k) => '<span class="blank">(' + (+k + 1) + ')</span>') : q.stem) + '</div>' +
             (q.type === 'fill' ? '<div class="hint" style="margin-top:6px">Đáp án chấp nhận (nhiều đáp án ngăn cách bằng dấu /):</div>' + q.blanks.map((alts, k) => '<div class="row" style="margin:3px 0"><b>(' + (k + 1) + ')</b><input type="text" data-fq="' + qi + '" data-fk="' + k + '" value="' + esc(alts.join(alts.some(x => x.indexOf('/') >= 0) ? ' | ' : ' / ')) + '" style="max-width:420px"></div>').join('') :
             q.type === 'mc' ? q.options.map((o, oi) => '<div class="opt' + (q.correct.includes(oi) ? ' ok' : '') + '" data-q="' + qi + '" data-o="' + oi + '">' + L[oi] + ') ' + o + (q.correct.includes(oi) ? ' ✓' : '') + (q.pin && q.pin[oi] ? ' <span class="pill" title="Phương án này giữ nguyên vị trí khi trộn">giữ vị trí</span>' : '') + '</div>').join('')
-              : (q.answer ? '<div class="hint"><b>Đáp án gợi ý:</b> ' + q.answer + '</div>' : '')) + '</div>';
+              : (q.answer ? '<div class="hint"><b>Đáp án gợi ý:</b> ' + q.answer + '</div>' : '')) + (q.explain ? '<div class="hint" style="margin-top:4px"><b>Giải thích</b> (học sinh xem khi xem lại bài): ' + q.explain + '</div>' : '') + '</div>';
         }).join(''));
       $('#mClose').onclick = () => { closeModal(); saveBanks(); };
       bindAudioPanel(b, render);
@@ -238,6 +275,7 @@
         const i = q.correct.indexOf(o); if (i >= 0) q.correct.splice(i, 1); else q.correct.push(o);
         q.correct.sort();
         q.warn = q.correct.length ? '' : 'Chưa xác định được đáp án đúng';
+        if (q.aiKey) { delete q.aiKey; if (/^🤖/.test(q.explain || '')) delete q.explain; }   // thầy/cô tự sửa → không còn là đáp án AI
         render();
       });
       $$('[data-fq]').forEach(el => el.onchange = () => {
@@ -458,7 +496,7 @@
     });
     const ebanks = used.map(id => {
       const b = banks.find(x => x.id === id);
-      const eb = { name: b.name, groups: b.groups || [], audio: b.audio || {}, questions: b.questions.map(q => ({ type: q.type, stem: q.stem, options: q.options, correct: q.correct, pin: q.pin, answer: q.answer, blanks: q.blanks, sec: q.sec, pts: q.pts, skill: q.skill, g: q.g, audio: q.audio, rec: q.rec, num: q.num, part: q.part, page: q.page, disabled: !!q.disabled || !QuizCore.usable(q) })) };
+      const eb = { name: b.name, groups: b.groups || [], audio: b.audio || {}, questions: b.questions.map(q => ({ type: q.type, stem: q.stem, options: q.options, correct: q.correct, pin: q.pin, answer: q.answer, blanks: q.blanks, sec: q.sec, pts: q.pts, skill: q.skill, g: q.g, audio: q.audio, rec: q.rec, explain: q.explain || undefined, num: q.num, part: q.part, page: q.page, disabled: !!q.disabled || !QuizCore.usable(q) })) };
       if (b.book) eb.book = { parts: b.book.parts || {}, marks: b.book.marks || null, partsTxt: b.book.partsTxt, pages: b.book.pages.map(p => ({ id: p.id, sec: p.sec, n: p.n, w: p.w, h: p.h, first: p.first })) };
       return eb;
     });
@@ -959,5 +997,6 @@
 
   /* ------------------------------- khởi động ------------------------------- */
   fillForm();
+  window.QuizTeacher = { banks: () => banks, saveBanks, addBank: async (b) => { banks.push(b); await saveBanks(); }, renderBanks, showTab, viewBank: (id) => { const i = banks.findIndex(b => b.id === id); if (i >= 0) viewBank(i); } };
   loadBanks().then(() => { const t = LS.get(K.tab, 'banks'); showTab(conf().api ? t : (t === 'results' ? 'setup' : t)); });
 })();

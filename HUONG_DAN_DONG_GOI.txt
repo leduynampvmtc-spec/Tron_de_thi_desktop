@@ -1,4 +1,5 @@
-TRỘN ĐỀ THI ONLINE — BẢN ỨNG DỤNG WINDOWS & MAC
+TRỘN ĐỀ THI ONLINE — BẢN ỨNG DỤNG WINDOWS, MAC & ANDROID (v1.8)
+2 TRONG 1: Trộn đề thi Online + Sổ từ vựng TOEIC (trang chủ có 2 ô, menu Tệp → Sổ từ vựng TOEIC)
 Phần mềm được tạo bởi Lê Duy Nam — Giảng viên Trường Cao đẳng Dầu khí
 =====================================================================
 
@@ -10,6 +11,9 @@ như phần mềm bình thường. Điểm thêm so với trình duyệt:
       - macOS: chặn ảnh chụp/quay thông thường; một số phiên bản macOS mới có thể không chặn hoàn toàn.
     Chụp bằng điện thoại khác thì vẫn không chặn được — hình mờ Họ tên – Lớp vẫn hiện như bản web.
   • Mất mạng thì tự dùng bản trang web đóng gói sẵn (vẫn soạn ngân hàng câu hỏi được).
+  • ANDROID (.apk, mới ở v1.8): mở trang web phần mềm trong ứng dụng riêng; trang làm bài bị CHẶN CHỤP /
+    QUAY MÀN HÌNH thật (Android hiện màn hình đen), cho phép ghi âm phần Nói, chọn file từ máy.
+    Đề có tích "Bắt buộc làm bằng phần mềm" cũng làm được trên ứng dụng Android này.
 
 ---------------------------------------------------------------------
 BƯỚC 1 — Điền địa chỉ trang web
@@ -17,6 +21,12 @@ BƯỚC 1 — Điền địa chỉ trang web
 Mở file app-config.json, điền địa chỉ trang web phần mềm vào siteUrl, ví dụ:
     "siteUrl": "https://ten-cua-thay.github.io/tron-de-thi/"
 (để trống thì ứng dụng chạy bản đóng gói sẵn nhưng KHÔNG tạo được link gửi học sinh).
+Bản 3.5 đã điền sẵn: https://leduynampvmtc-spec.github.io/DNAM_TrondeTN_PVCollege/
+=> TỰ CẬP NHẬT: có mạng là ứng dụng mở trang web này (luôn bản mới nhất). Mất mạng / mạng treo 15 giây thì
+   dùng bản đóng gói sẵn trong thư mục app/ và hiện dòng báo "đang dùng bản đã cài sẵn" (nút Thử lại).
+   Từ nay sửa phần mềm chỉ cần đưa thư mục web lên GitHub Pages, KHÔNG phải build lại ứng dụng
+   (chỉ build lại khi sửa main.js, quyền micro, biểu tượng… hoặc muốn bản ngoại tuyến mới hơn).
+   Windows / Mac: lần đầu mở trang online tự chuyển dữ liệu cũ (ngân hàng, cài đặt máy chủ) sang.
 
 ---------------------------------------------------------------------
 BƯỚC 2 — Cho GitHub tự đóng gói ra file cài đặt (khoảng 10 phút)
@@ -27,13 +37,17 @@ BƯỚC 2 — Cho GitHub tự đóng gói ra file cài đặt (khoảng 10 phút
        .github/workflows/build.yml
    rồi dán toàn bộ nội dung file build-workflow.yml vào → Commit changes.
    (Thư mục .github là thư mục ẩn nên kéo thả trên Mac thường bị sót — tạo bằng cách này cho chắc.)
-4. Vào tab Actions → thấy "Build Windows & Mac" đang chạy (chấm vàng). Chờ đến khi có dấu ✓ xanh.
+4. Vào tab Actions → thấy "Build Windows Mac Android" đang chạy (chấm vàng). Chờ đến khi có dấu ✓ xanh.
 5. Bấm vào lần chạy đó → kéo xuống mục Artifacts → tải:
        TronDeThi-Windows : TronDeThi-CaiDat-Windows-x.x.x.exe (bản cài đặt)
                            TronDeThi-ChayNgay-Windows-x.x.x.exe (bản chạy ngay, không cần cài)
-       TronDeThi-macOS   : TronDeThi-Mac-arm64-x.x.x.dmg (Mac chip Apple M1/M2/M3/M4)
-                           TronDeThi-Mac-x64-x.x.x.dmg   (Mac chip Intel)
-   Muốn đóng gói lại: tab Actions → Build Windows & Mac → Run workflow.
+       TronDeThi-Mac     : TronDeThi-Mac-arm64-x.x.x.dmg (hoặc .zip) — Mac chip Apple M1/M2/M3/M4
+                           TronDeThi-Mac-x64-x.x.x.dmg (hoặc .zip)   — Mac chip Intel
+       TronDeThi-Android : TronDeThi-Android-x.x.x.apk
+   (Tải về là file .zip — giải nén ra file .exe / .dmg / .apk.)
+   Muốn đóng gói lại: tab Actions → Build Windows Mac Android → Run workflow.
+   Repository đã có quy trình cũ (v1.7): mở .github/workflows/build.yml → bút chì ✎ → xóa hết, dán nội dung
+   build-workflow.yml mới → Commit; upload đè thư mục app và package.json mới.
 
 ---------------------------------------------------------------------
 BƯỚC 3 — Cài đặt
@@ -44,10 +58,21 @@ MAC:     mở file .dmg → kéo biểu tượng vào thư mục Applications.
          Lần đầu mở: nhấp chuột phải vào ứng dụng → Open (Mở) → Open.
          Nếu báo "ứng dụng bị hỏng / không thể mở": mở Terminal, gõ lệnh sau rồi mở lại:
              xattr -cr "/Applications/Tron De Thi Online.app"
-(Cảnh báo này xuất hiện vì phần mềm chưa mua chứng chỉ ký số của Microsoft/Apple — không phải virus.)
+ANDROID: chép file .apk vào điện thoại (Zalo, Google Drive, cáp…) → mở file → cho phép "Cài ứng dụng
+         không rõ nguồn gốc" nếu được hỏi → Cài đặt. Lần đầu vào câu Nói: bấm Cho phép micro.
+(Cảnh báo này xuất hiện vì phần mềm chưa mua chứng chỉ ký số của Microsoft/Apple/Google — không phải virus.)
 
 ---------------------------------------------------------------------
 CẬP NHẬT
 ---------------------------------------------------------------------
 • Sửa trang web (thư mục web) như bình thường → ứng dụng tự dùng bản mới, KHÔNG cần đóng gói lại.
 • Chỉ đóng gói lại khi đổi địa chỉ trang web hoặc khi có bản ứng dụng mới.
+
+BẢN 2.2 — LINK TẢI CÔNG KHAI (mục Releases)
+   Quy trình build-workflow.yml mới có thêm bước "release": đóng gói xong thì tự đưa bản cài lên mục Releases của repository
+   (repository phải để Public thì người khác mới tải được). Tên file cố định nên link không đổi khi ra bản mới:
+       https://github.com/<tài khoản>/<repo>/releases/latest/download/TronDeThi-CaiDat-Windows.exe
+       …/TronDeThi-ChayNgay-Windows.exe   …/TronDeThi-Mac-arm64.dmg   …/TronDeThi-Mac-x64.dmg
+       …/TronDeThi-Android.apk            …/Huong_dan_su_dung_Tron_de_thi_Online.pdf
+   Cập nhật: mở .github/workflows/build.yml → bút chì ✎ → xóa hết, dán nội dung build-workflow.yml mới → Commit.
+   Nếu bước release báo lỗi quyền (403): Settings → Actions → General → Workflow permissions → Read and write → Save, rồi Run workflow.
