@@ -62,14 +62,23 @@
     const warn = b.questions.filter(q => q.warn && !q.disabled && !(/file nghe/.test(q.warn) && (hasAud(b, q.audio) || (q.g != null && b.groups && b.groups[q.g] && hasAud(b, b.groups[q.g].audio))))).length;
     return { mc, fi, es, usable, warn, sk, audNeed: needs.size, audHave: have };
   }
+  /* v3.4: chọn nhiều ngân hàng (bấm, Ctrl / ⌘ + bấm, Shift + bấm, ô chọn) → xóa đã chọn / xóa tất cả */
+  const bankSel = new Set(); let bankAnchor = null;
   function renderBanks() {
     const el = $('#bankList');
-    if (!banks.length) { el.innerHTML = '<div class="msg info">Chưa có ngân hàng nào. Nạp file .docx ở trên.</div>'; $('#bankTotal').textContent = ''; return; }
+    for (const id of Array.from(bankSel)) if (!banks.some(b => b.id === id)) bankSel.delete(id);
+    if (!banks.length) { el.innerHTML = '<div class="msg info">Chưa có ngân hàng nào. Nạp file .docx, PDF hoặc file nén .zip / .rar ở trên.</div>'; $('#bankTotal').textContent = ''; return; }
     let total = 0;
-    el.innerHTML = banks.map((b, i) => {
+    const nSel = bankSel.size;
+    const tools = '<div class="banktools"><label class="check"><input type="checkbox" id="bkSelAll"' + (nSel && nSel === banks.length ? ' checked' : '') + '> Chọn tất cả</label>' +
+      '<span class="muted" id="bkSelN">' + (nSel ? 'Đã chọn <b>' + nSel + '</b>/' + banks.length : '') + '</span><span class="spacer"></span>' +
+      '<button class="btn sm danger" id="bkDelSel"' + (nSel ? '' : ' disabled') + '>Xóa đã chọn' + (nSel ? ' (' + nSel + ')' : '') + '</button>' +
+      '<button class="btn sm" id="bkDelAll" style="color:var(--bad);border-color:var(--bad)">Xóa tất cả (' + banks.length + ')</button>' +
+      '<div class="hint" style="flex-basis:100%;margin:0">Bấm vào dòng để chọn; giữ <b>Ctrl</b> (Mac: <b>⌘</b>) để chọn thêm từng ngân hàng, giữ <b>Shift</b> để chọn liên tiếp; phím <b>Delete</b> xóa các ngân hàng đã chọn. Đề đã lưu và link đã gửi học sinh <b>không bị ảnh hưởng</b>.</div></div>';
+    el.innerHTML = tools + banks.map((b, i) => {
       const s = bankStats(b); total += s.usable;
       const bookPill = b.book ? '<span class="pill accent">Đề nguyên bộ · ' + b.book.pages.length + ' trang</span>' : '';
-      return '<div class="bank"><div class="nm"><input type="text" data-rename="' + i + '" value="' + esc(b.name) + '"><div class="hint">' + esc(b.file || '') + ' · ' + fmtTime(b.addedAt) + '</div></div>' +
+      return '<div class="bank' + (bankSel.has(b.id) ? ' sel' : '') + '" data-row="' + i + '"><label class="bsel" title="Chọn"><input type="checkbox" data-sel="' + i + '"' + (bankSel.has(b.id) ? ' checked' : '') + '></label><div class="nm"><input type="text" data-rename="' + i + '" value="' + esc(b.name) + '"><div class="hint">' + esc(b.file || '') + ' · ' + fmtTime(b.addedAt) + '</div></div>' +
         bookPill + (EN ? ['L', 'R', 'W', 'S'].filter(k => s.sk[k]).map(k => '<span class="pill">' + SKN[k] + ' ' + s.sk[k] + '</span>').join('') + (s.sk.none ? '<span class="pill">Chưa rõ kỹ năng ' + s.sk.none + '</span>' : '') +
           (s.audNeed ? '<span class="pill ' + (s.audHave < s.audNeed ? 'bad' : 'ok') + '">File nghe ' + s.audHave + '/' + s.audNeed + '</span>' : '')
         : '<span class="pill">' + s.mc + ' trắc nghiệm</span>' + (s.fi ? '<span class="pill">' + s.fi + ' điền khuyết</span>' : '') + (s.es ? '<span class="pill">' + s.es + ' tự luận</span>' : '')) +
@@ -77,15 +86,54 @@
         '<button class="btn sm" data-view="' + i + '">Xem / sửa</button><button class="btn sm danger" data-del="' + i + '">Xóa</button></div>';
     }).join('');
     $('#bankTotal').textContent = banks.length + ' ngân hàng · ' + total + ' câu dùng được';
+    const allBox = $('#bkSelAll'); if (allBox) allBox.indeterminate = nSel > 0 && nSel < banks.length;
     $$('[data-rename]', el).forEach(inp => inp.onchange = () => { banks[+inp.dataset.rename].name = inp.value.trim() || 'Ngân hàng'; saveBanks(); });
     $$('[data-view]', el).forEach(b => b.onclick = () => viewBank(+b.dataset.view));
-    $$('[data-del]', el).forEach(b => b.onclick = () => {
-      const i = +b.dataset.del;
-      if (!confirm('Xóa ngân hàng "' + banks[i].name + '"?')) return;
-      banks.splice(i, 1);
-      saveBanks();
+    $$('[data-del]', el).forEach(b => b.onclick = () => deleteBanks([banks[+b.dataset.del].id]));
+    $$('[data-sel]', el).forEach(cb => cb.onclick = (e) => { e.stopPropagation(); pickBank(+cb.dataset.sel, e.shiftKey ? 'range' : 'toggle'); });
+    $$('.bank[data-row]', el).forEach(row => {
+      row.addEventListener('mousedown', (e) => { if (e.shiftKey && !e.target.closest('input,button,select,textarea')) e.preventDefault(); });   // không bôi đen chữ khi Shift + bấm
+      row.onclick = (e) => {
+        if (e.target.closest('input,button,select,textarea,a,label')) return;
+        const i = +row.dataset.row;
+        pickBank(i, e.shiftKey ? (e.ctrlKey || e.metaKey ? 'addrange' : 'range') : (e.ctrlKey || e.metaKey ? 'toggle' : 'only'));
+      };
     });
+    if (allBox) allBox.onchange = () => { if (allBox.checked) banks.forEach(b => bankSel.add(b.id)); else bankSel.clear(); renderBanks(); };
+    $('#bkDelSel').onclick = () => deleteBanks(Array.from(bankSel));
+    $('#bkDelAll').onclick = () => deleteBanks(banks.map(b => b.id), true);
   }
+  function pickBank(i, mode) {
+    const id = banks[i].id;
+    if (mode === 'range' || mode === 'addrange') {
+      const a = bankAnchor == null ? i : Math.min(Math.max(bankAnchor, 0), banks.length - 1);
+      if (mode === 'range') bankSel.clear();
+      for (let k = Math.min(a, i); k <= Math.max(a, i); k++) bankSel.add(banks[k].id);
+    } else if (mode === 'toggle') { if (bankSel.has(id)) bankSel.delete(id); else bankSel.add(id); bankAnchor = i; }
+    else { const only = bankSel.size === 1 && bankSel.has(id); bankSel.clear(); if (!only) bankSel.add(id); bankAnchor = i; }
+    renderBanks();
+  }
+  async function deleteBanks(ids, all) {
+    ids = ids.filter(id => banks.some(b => b.id === id));
+    if (!ids.length) return toast('Chưa chọn ngân hàng nào', 'warn');
+    const names = banks.filter(b => ids.includes(b.id)).map(b => '• ' + b.name);
+    const msg = (all ? 'XÓA TẤT CẢ ' + ids.length + ' ngân hàng câu hỏi?' : ids.length === 1 ? 'Xóa ngân hàng "' + names[0].slice(2) + '"?' : 'Xóa ' + ids.length + ' ngân hàng đã chọn?') +
+      (ids.length > 1 ? '\n\n' + names.slice(0, 8).join('\n') + (names.length > 8 ? '\n• … và ' + (names.length - 8) + ' ngân hàng khác' : '') : '') +
+      '\n\nĐề đã lưu và link đã gửi học sinh vẫn dùng bình thường (đề lưu riêng trên máy chủ).';
+    if (!confirm(msg)) return;
+    banks = banks.filter(b => !ids.includes(b.id));
+    ids.forEach(id => bankSel.delete(id)); bankAnchor = null;
+    await saveBanks();
+    try { renderGroups(); } catch (e) { /* tab Tạo đề chưa mở */ }
+    toast('Đã xóa ' + ids.length + ' ngân hàng', 'ok');
+  }
+  document.addEventListener('keydown', (e) => {
+    const sec = $('#sec-banks'); if (!sec || !sec.classList.contains('on') || $('#modal.on')) return;
+    const t = e.target; if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
+    if ((e.key === 'Delete' || (e.key === 'Backspace' && (e.metaKey || e.ctrlKey))) && bankSel.size) { e.preventDefault(); deleteBanks(Array.from(bankSel)); }
+    else if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A') && banks.length) { e.preventDefault(); banks.forEach(b => bankSel.add(b.id)); renderBanks(); }
+    else if (e.key === 'Escape' && bankSel.size) { bankSel.clear(); renderBanks(); }
+  });
   async function handleFiles(files, keepMsg) {
     const msg = $('#parseMsg'); if (!keepMsg) msg.innerHTML = '';
     // v3.3: file nén .zip / .rar chứa cả bộ câu hỏi → giải nén ngay trên máy, mỗi file Word / PDF bên trong = 1 ngân hàng

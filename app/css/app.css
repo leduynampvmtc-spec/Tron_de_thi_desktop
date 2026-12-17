@@ -260,3 +260,11 @@ img.drvimg { max-width: 100%; height: auto; display: block; margin: 6px auto; bo
 .qprev .opt.badc { color: var(--bad); text-decoration: line-through; text-decoration-thickness: 1px; }
 .rvpass { margin: -2px 0 8px; } .rvpass summary { cursor: pointer; color: var(--brand-2); font-weight: 600; } .rvpass .ptext { margin-top: 6px; max-height: 320px; overflow: auto; }
 .qprev.flash { box-shadow: 0 0 0 3px rgba(229,161,0,.45); }
+
+/* v3.4: chọn nhiều ngân hàng */
+.banktools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 10px; margin-bottom:8px; border:1px dashed var(--line); border-radius:10px; background:var(--soft); }
+.bank { cursor: default; user-select: none; -webkit-user-select: none; }
+.bank .nm input { user-select: text; -webkit-user-select: text; }
+.bank .bsel { display:flex; align-items:center; padding:4px; margin:-4px 0 -4px -4px; cursor:pointer; }
+.bank .bsel input { width:19px; height:19px; cursor:pointer; }
+.bank.sel { background: rgba(15,90,133,.07); border-color: var(--brand-2); box-shadow: 0 0 0 1px var(--brand-2) inset; }
