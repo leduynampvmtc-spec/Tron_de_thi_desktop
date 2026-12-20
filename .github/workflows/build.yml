@@ -89,6 +89,7 @@ jobs:
           SITE=$(node -e "try{const c=require('./app-config.json');process.stdout.write(String(c.siteUrl||'').trim())}catch(e){}")
           VER=$(node -p "require('./package.json').version")
           CODE=$(node -p "const v=require('./package.json').version.split('.').map(Number);v[0]*10000+v[1]*100+(v[2]||0)")
+          REPO=$(node -e "try{const c=require('./app-config.json');process.stdout.write(String(c.updateRepo||'').trim())}catch(e){}")
           A=android; rm -rf $A; mkdir -p $A/app/src/main/java/vn/edu/pvcollege/trondethi $A/app/src/main/res/values $A/app/src/main/res/mipmap $A/app/src/main/assets
           cp -r app $A/app/src/main/assets/app
           cp build/icon.png $A/app/src/main/res/mipmap/ic_launcher.png
@@ -112,6 +113,7 @@ jobs:
                   versionCode $CODE
                   versionName '$VER'
                   buildConfigField 'String', 'SITE_URL', '"$SITE"'
+                  buildConfigField 'String', 'UPDATE_REPO', '"$REPO"'
               }
               buildFeatures { buildConfig true }
               compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
@@ -158,6 +160,8 @@ jobs:
           import android.os.Build;
           import android.os.Bundle;
           import android.view.WindowManager;
+          import android.app.AlertDialog;
+          import android.content.SharedPreferences;
           import android.webkit.*;
           import android.widget.Toast;
           import androidx.webkit.WebViewAssetLoader;
@@ -242,6 +246,43 @@ jobs:
                   if (b != null) web.restoreState(b);
                   else if (data != null && data.toString().startsWith("https://")) web.loadUrl(data.toString());
                   else web.loadUrl(!site.isEmpty() && online() ? site + "index.html" : LOCAL + "index.html");
+                  if (!site.isEmpty() && b == null) new Thread(this::checkUpdate).start();
+              }
+              /* v3.8: chỉ hỏi cài bản mới khi phần vỏ app có thay đổi (app-version.json trên trang web). Cài đè, không cần gỡ, dữ liệu giữ nguyên. */
+              static boolean newer(String a, String b) {
+                  String[] x = a.replaceFirst("^v", "").split("\\."), y = b.replaceFirst("^v", "").split("\\.");
+                  for (int i = 0; i < 3; i++) {
+                      int p = 0, q = 0;
+                      try { p = i < x.length ? Integer.parseInt(x[i].replaceAll("[^0-9]", "")) : 0; } catch (Exception e) { }
+                      try { q = i < y.length ? Integer.parseInt(y[i].replaceAll("[^0-9]", "")) : 0; } catch (Exception e) { }
+                      if (p != q) return p > q;
+                  }
+                  return false;
+              }
+              void checkUpdate() {
+                  try {
+                      Thread.sleep(5000);
+                      java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(site + "app-version.json?t=" + System.currentTimeMillis()).openConnection();
+                      c.setConnectTimeout(8000); c.setReadTimeout(8000); c.setUseCaches(false);
+                      if (c.getResponseCode() != 200) return;
+                      InputStream in = c.getInputStream(); ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+                      while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                      org.json.JSONObject j = new org.json.JSONObject(o.toString("UTF-8"));
+                      final String want = j.optString("android", ""), note = j.optString("note", "");
+                      if (want.isEmpty() || !newer(want, BuildConfig.VERSION_NAME)) return;
+                      final SharedPreferences sp = getSharedPreferences("capnhat", MODE_PRIVATE);
+                      if (want.equals(sp.getString("skip", ""))) return;
+                      String repo = BuildConfig.UPDATE_REPO == null || BuildConfig.UPDATE_REPO.isEmpty() ? "leduynampvmtc-spec/Tron_de_thi_desktop" : BuildConfig.UPDATE_REPO;
+                      final String apk = "https://github.com/" + repo + "/releases/latest/download/TronDeThi-Android.apk";
+                      runOnUiThread(() -> {
+                          if (isFinishing()) return;
+                          new AlertDialog.Builder(this).setTitle("Có bản cài mới " + want)
+                              .setMessage((note.isEmpty() ? "" : note + "\n\n") + "Máy đang dùng " + BuildConfig.VERSION_NAME + ". Bấm \"Tải về\", mở file .apk vừa tải và chọn Cập nhật — cài đè lên bản cũ, KHÔNG cần gỡ, dữ liệu vẫn giữ nguyên.")
+                              .setPositiveButton("Tải về", (d, w) -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk))); } catch (Exception e) { } })
+                              .setNeutralButton("Bỏ qua bản này", (d, w) -> sp.edit().putString("skip", want).apply())
+                              .setNegativeButton("Để sau", null).show();
+                      });
+                  } catch (Exception e) { }
               }
               boolean online() { try { ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE); NetworkInfo n = cm.getActiveNetworkInfo(); return n != null && n.isConnected(); } catch (Exception e) { return true; } }
               void secure(String url) {
@@ -268,6 +309,21 @@ jobs:
           # bo khoang trang dau dong do heredoc trong YAML
           find $A -type f \( -name '*.gradle' -o -name '*.xml' -o -name '*.java' -o -name '*.properties' \) -exec sed -i 's/^          //' {} +
           echo "SITE=$SITE  VER=$VER  CODE=$CODE"
+      # v3.8 — Ký APK bằng KHÓA CỐ ĐỊNH (lưu trong Secrets của repo) để bản mới CÀI ĐÈ được lên bản cũ, không phải gỡ.
+      # Cần 2 secret: ANDROID_KEYSTORE_B64 (file khóa .jks dạng base64) và ANDROID_KEY_PASS (mật khẩu). Chưa có → ký khóa tạm như cũ.
+      - name: Ky APK bang khoa co dinh
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::warning::Chua co khoa ky ANDROID_KEYSTORE_B64 / ANDROID_KEY_PASS trong Secrets - APK ky khoa tam, cai ban moi phai go ban cu."
+            exit 0
+          fi
+          echo "$KS_B64" | base64 -d > android/app/trondethi.jks
+          printf '%s' "$KS_PASS" > android/app/ks.pass
+          printf '\nandroid { signingConfigs { fixed { storeFile file("trondethi.jks"); storePassword file("ks.pass").text.trim(); keyAlias "trondethi"; keyPassword file("ks.pass").text.trim() } }\n  buildTypes { debug { signingConfig signingConfigs.fixed } } }\n' >> android/app/build.gradle
+          keytool -list -keystore android/app/trondethi.jks -storepass "$KS_PASS" | grep -i "fingerprint" || true
       - name: Build APK
         working-directory: android
         run: |

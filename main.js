@@ -11,7 +11,8 @@
  *   (Windows 10 2004+ / 11: cửa sổ bị loại khỏi ảnh chụp, Snipping Tool, quay màn hình, chia sẻ Teams/Zoom).
  * ===================================================================== */
 'use strict';
-const { app, BrowserWindow, Menu, shell, protocol, session, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, protocol, session, dialog, net } = require('electron');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 
@@ -201,9 +202,64 @@ function buildMenu() {
       { type: 'separator' },
       { role: 'togglefullscreen', label: 'Toàn màn hình' }
     ] },
-    { label: 'Trợ giúp', submenu: [{ label: 'Giới thiệu phần mềm', click: about }] }
+    { label: 'Trợ giúp', submenu: [{ label: 'Kiểm tra cập nhật bản cài…', click: () => checkUpdate(true) }, { label: 'Giới thiệu phần mềm', click: about }] }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/* ---------------- v3.8: CẬP NHẬT BẢN CÀI — cài đè, không cần gỡ bản cũ ----------------
+ * Nội dung phần mềm đã tự cập nhật theo trang web. Chỉ khi phần vỏ (bản cài) có thay đổi, trang web ghi số bản
+ * trong app-version.json → phần mềm hỏi "Cập nhật ngay": Windows tự tải bản cài và mở lên để cài đè (giữ nguyên dữ liệu);
+ * Mac mở link tải .dmg (kéo vào Applications, chọn Thay thế). */
+const REPO = String(cfg.updateRepo || 'leduynampvmtc-spec/Tron_de_thi_desktop').trim();
+const DL = (f) => 'https://github.com/' + REPO + '/releases/latest/download/' + f;
+const SKIP_FILE = () => path.join(app.getPath('userData'), 'bo-qua-ban-cai.txt');
+function newer(a, b) {
+  const x = String(a || '').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0), y = String(b || '').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+async function checkUpdate(manual) {
+  let info = null;
+  try {
+    if (!SITE) throw new Error('no site');
+    const r = await net.fetch(SITE + 'app-version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (r.ok) info = await r.json();
+  } catch (e) { info = null; }
+  const want = info && info.desktop;
+  if (!want || !newer(want, app.getVersion())) {
+    if (manual) dialog.showMessageBox({ type: 'info', title: 'Kiểm tra cập nhật', icon: ICON, buttons: ['Đóng'], message: info ? 'Phần mềm đang là bản mới nhất (' + app.getVersion() + ').' : 'Chưa kiểm tra được (máy đang mất mạng?).', detail: info ? 'Tính năng mới trên trang web được tự cập nhật mỗi khi mở phần mềm có mạng, không cần cài lại.' : '' });
+    return;
+  }
+  try { if (!manual && fs.readFileSync(SKIP_FILE(), 'utf8').trim() === want) return; } catch (e) { /* chưa bỏ qua bản nào */ }
+  const win = process.platform === 'win32', portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+  const btns = win && !portable ? ['Cập nhật ngay', 'Để sau', 'Bỏ qua bản này'] : ['Tải bản mới', 'Để sau', 'Bỏ qua bản này'];
+  const how = win && !portable ? 'Bấm "Cập nhật ngay": phần mềm tự tải bản cài rồi mở lên — bấm Tiếp / Cài đặt là xong. Cài đè lên bản cũ, KHÔNG cần gỡ, ngân hàng câu hỏi và cài đặt vẫn giữ nguyên.'
+    : win ? 'Bản chạy ngay (không cài): tải file mới về, xóa file cũ đi là xong — dữ liệu vẫn giữ nguyên.'
+    : 'Mở file .dmg vừa tải, kéo biểu tượng vào thư mục Applications, chọn "Thay thế" (Replace). Không cần gỡ bản cũ, dữ liệu vẫn giữ nguyên.';
+  const { response } = await dialog.showMessageBox({ type: 'info', title: 'Có bản cài mới', icon: ICON, buttons: btns, defaultId: 0, cancelId: 1,
+    message: 'Có bản cài mới ' + want + ' (máy đang dùng ' + app.getVersion() + ').', detail: (info.note ? info.note + '\n\n' : '') + how });
+  if (response === 2) { try { fs.writeFileSync(SKIP_FILE(), want); } catch (e) { } return; }
+  if (response !== 0) return;
+  if (win && !portable) {
+    const w = BrowserWindow.getAllWindows()[0];
+    try {
+      if (w) w.setProgressBar(2);
+      const r = await net.fetch(DL('TronDeThi-CaiDat-Windows.exe'));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const f = path.join(os.tmpdir(), 'TronDeThi-CaiDat-' + want + '.exe');
+      fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
+      if (w) w.setProgressBar(-1);
+      const err = await shell.openPath(f);
+      if (err) throw new Error(err);
+      setTimeout(() => app.quit(), 800);   // đóng phần mềm để bộ cài ghi đè
+    } catch (e) {
+      if (w) w.setProgressBar(-1);
+      dialog.showMessageBox({ type: 'warning', title: 'Chưa tải được', icon: ICON, buttons: ['Mở trang tải'], message: 'Chưa tải được bản cài tự động (' + e.message + ').', detail: 'Phần mềm sẽ mở trang tải — tải TronDeThi-CaiDat-Windows.exe rồi chạy để cài đè.' })
+        .then(() => shell.openExternal(DL('TronDeThi-CaiDat-Windows.exe')));
+    }
+  } else if (win) shell.openExternal(DL('TronDeThi-ChayNgay-Windows.exe'));
+  else shell.openExternal(DL(process.arch === 'arm64' ? 'TronDeThi-Mac-arm64.dmg' : 'TronDeThi-Mac-x64.dmg'));
 }
 
 function about() {
@@ -235,6 +291,7 @@ app.whenReady().then(() => {
     });
   buildMenu();
   createWindow(home());
+  setTimeout(() => checkUpdate(false).catch(() => {}), 6000);   // v3.8: hỏi cài bản mới nếu phần vỏ có thay đổi
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(home()); });
 });
 

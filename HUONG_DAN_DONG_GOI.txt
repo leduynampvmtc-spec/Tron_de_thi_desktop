@@ -76,3 +76,12 @@ BẢN 2.2 — LINK TẢI CÔNG KHAI (mục Releases)
        …/TronDeThi-Android.apk            …/Huong_dan_su_dung_Tron_de_thi_Online.pdf
    Cập nhật: mở .github/workflows/build.yml → bút chì ✎ → xóa hết, dán nội dung build-workflow.yml mới → Commit.
    Nếu bước release báo lỗi quyền (403): Settings → Actions → General → Workflow permissions → Read and write → Save, rồi Run workflow.
+
+v3.8 — CẬP NHẬT KHÔNG CẦN GỠ BẢN CŨ
+- Windows / Mac: cài bản mới đè lên bản cũ là được (dữ liệu nằm trong thư mục người dùng, không mất). Từ 3.8 phần mềm tự hỏi
+  "Cập nhật ngay" khi trang web ghi bản cài mới trong app-version.json (chỉ khi phần vỏ phần mềm thay đổi); Windows tự tải bộ cài và mở lên.
+  Menu Trợ giúp → Kiểm tra cập nhật bản cài.
+- Android: APK ký bằng KHÓA CỐ ĐỊNH lưu trong Settings → Secrets and variables → Actions của repo:
+    ANDROID_KEYSTORE_B64 = nội dung file ANDROID_KEYSTORE_B64.txt ; ANDROID_KEY_PASS = mật khẩu khóa.
+  Giữ bản sao file trondethi.jks + mật khẩu ở nơi an toàn: mất khóa thì bản sau không cài đè được nữa.
+- app-version.json (trên trang web): {"desktop": "...", "android": "...", "note": "..."} — chỉ tăng số khi bản cài (main.js, MainActivity) đổi.
