@@ -98,10 +98,11 @@
     </div>
 
     <div class="card">
-      <div class="row"><h2 style="margin:0">Nhóm câu hỏi</h2><span class="spacer"></span><button class="btn sm" id="addGroup">+ Thêm nhóm</button></div>
+      <div class="row"><h2 style="margin:0">Nhóm câu hỏi</h2><span class="spacer"></span><button class="btn sm" id="aiMoreBtn" title="Google Gemini soạn thêm câu hỏi mới từ các file đã nhập">🤖 Thêm câu bằng AI</button><button class="btn sm" id="addGroup" title="Thêm nhóm lấy từ file kế tiếp sau file của nhóm cuối">+ Thêm nhóm</button></div>
       <p class="hint">Ví dụ: lấy ngẫu nhiên 60 câu từ File 1, 30 câu từ File 2. “Số câu” có thể ghi khoảng (vd <b>25-30</b>) để mỗi em có số câu khác nhau. Chọn “Chỉ định” rồi ghi danh sách câu (vd <b>1-10, 15, 20</b>) để cả lớp cùng làm đúng các câu đó.</p>
       <div id="groups"></div>
       <div class="sumbar" id="groupSum"></div>
+      <div id="aiMore" class="hide"></div>
     </div>
 
     <div class="card">
@@ -237,7 +238,7 @@
 
 <div class="modal-bg" id="modal"><div class="modal" id="modalBody"></div></div>
 
-<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.6</span></div></footer>
+<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.7</span></div></footer>
 
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>

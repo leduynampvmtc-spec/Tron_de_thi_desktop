@@ -484,7 +484,84 @@
     $$('[data-rm]', el).forEach(b => b.onclick = () => { draft.groups.splice(+b.dataset.rm, 1); LS.set(K.draft, draft); renderGroups(); });
     summarize();
   }
-  $('#addGroup').onclick = () => { if (!banks.length) return; const used = draft.groups.map(g => g.bankId); const nb = banks.find(b => !used.includes(b.id)) || banks[0]; draft.groups.push({ bankId: nb.id, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true }); LS.set(K.draft, draft); renderGroups(); };
+  /* v3.7: + Thêm nhóm → lấy file KẾ TIẾP sau file của nhóm cuối (nhóm cuối là file 4 → nhóm mới là file 5; hết dãy thì quay về file 1) */
+  $('#addGroup').onclick = () => {
+    if (!banks.length) return;
+    const last = draft.groups[draft.groups.length - 1];
+    const li = last ? banks.findIndex(b => b.id === last.bankId) : -1;
+    const nb = banks[(li + 1) % banks.length];
+    draft.groups.push({ bankId: nb.id, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true });
+    LS.set(K.draft, draft); renderGroups();
+    const rows = $$('#groups .grp'); if (rows.length) rows[rows.length - 1].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+
+  /* v3.7: 🤖 Thêm câu hỏi bằng AI từ các file đã nhập → ngân hàng mới + tự thêm nhóm */
+  let aiMoreRun = false;
+  function aiMoreKinds(list, n) {
+    // chia số câu theo tỉ lệ dạng câu trong các file gốc
+    const c = EN ? { p5: 0, p7: 0, fill: 0, write: 0 } : { mc: 0, fill: 0, essay: 0 };
+    list.forEach(b => b.questions.forEach(q => {
+      if (q.disabled || q.skill === 'L' || q.skill === 'S') return;
+      if (EN) { if (q.type === 'mc') c[q.g != null && b.groups && b.groups[q.g] ? 'p7' : 'p5']++; else if (q.type === 'fill') c.fill++; else if (q.type === 'essay') c.write++; }
+      else if (c[q.type] != null) c[q.type]++; else if (q.type === 'speak') c.essay++;
+    }));
+    const tot = Object.values(c).reduce((a, x) => a + x, 0);
+    if (!tot) return null;
+    const keys = Object.keys(c).filter(k => c[k]); const out = {}; let left = n;
+    keys.forEach((k, i) => { const v = i === keys.length - 1 ? left : Math.round(n * c[k] / tot); out[k] = Math.max(0, Math.min(left, v)); left -= out[k]; });
+    if (out.p7) out.p7 = Math.max(1, Math.round(out.p7 / 3));   // Part 7: số ĐOẠN, mỗi đoạn 2–5 câu
+    return out;
+  }
+  function renderAiMore() {
+    const box = $('#aiMore'); if (!box) return;
+    const list = banks.filter(b => !b.book);
+    const inGrp = draft.groups.map(g => g.bankId);
+    const st = LS.get('aiMore', {});
+    if (!list.length) { box.innerHTML = '<div class="msg info">Chưa có file câu hỏi dạng chữ để AI đọc (đề TOEIC nguyên bộ dạng ảnh trang không dùng được). Nạp file ở tab 1.</div>'; return; }
+    box.innerHTML = '<div class="msg info" style="margin-top:10px"><div class="row"><b style="flex:1">🤖 Tạo thêm câu hỏi bằng AI từ các file đã nhập</b><button class="btn sm" id="amClose">Đóng</button></div>' +
+      '<div class="hint" style="margin:4px 0 8px">Google Gemini đọc các file được chọn rồi soạn câu hỏi <b>MỚI</b> cùng kiến thức, cùng dạng câu, khác nội dung / số liệu. Câu mới lưu thành một ngân hàng riêng (🤖) và tự thêm nhóm vào đề.' + (EN ? ' Câu Nghe / Nói AI không tạo được.' : '') + '</div>' +
+      '<div class="row" style="flex-wrap:wrap;gap:6px 14px">' + list.map(b => '<label class="check" style="margin:0"><input type="checkbox" data-amb="' + b.id + '"' + (inGrp.includes(b.id) ? ' checked' : '') + '> ' + esc(b.name) + ' <span class="muted">(' + b.questions.length + ')</span></label>').join('') + '</div>' +
+      '<div class="row" style="margin-top:8px"><label style="margin:0">Số câu cần thêm</label><input type="number" id="amN" min="1" max="200" value="' + (st.n || 20) + '" style="width:90px">' +
+      '<label style="margin:0">Mức độ</label><select id="amLv" style="width:auto"><option value="mix">Giống file gốc / trộn</option><option value="easy">Dễ</option><option value="mid">Trung bình</option><option value="hard">Khó</option></select>' +
+      '<button class="btn primary" id="amGo">✨ Tạo câu</button><button class="btn hide" id="amStop">■ Dừng</button></div>' +
+      '<div class="hint" id="amProg" style="margin:6px 0 0"></div></div>';
+    $('#amLv').value = st.lv || 'mix';
+    $('#amClose').onclick = () => { if (aiMoreRun) window.QuizGemini && QuizGemini.stop(); box.classList.add('hide'); };
+    $('#amStop').onclick = () => window.QuizGemini && QuizGemini.stop();
+    $('#amGo').onclick = async () => {
+      if (aiMoreRun) return;
+      if (!window.QuizAI) return;
+      if (!QuizAI.hasKey()) { toast('Chưa có mã Google Gemini (miễn phí) — thêm mã ở tab 🤖 AI soạn đề → ⚙️ Mã AI', 'warn'); QuizAI.openKey(); return; }
+      const ids = $$('[data-amb]', box).filter(x => x.checked).map(x => x.dataset.amb);
+      const src = banks.filter(b => ids.includes(b.id));
+      const n = Math.max(1, Math.min(200, +$('#amN').value || 0));
+      LS.set('aiMore', { n, lv: $('#amLv').value });
+      if (!src.length) return toast('Chọn ít nhất 1 file câu hỏi', 'warn');
+      const counts = aiMoreKinds(src, n);
+      if (!counts) return toast('Các file đã chọn không có câu AI đọc được (chỉ có câu Nghe / Nói?)', 'warn');
+      const sample = src.map(b => '### ' + b.name + '\n' + QuizAI.bankText(b, 1, b.questions.length, true)).join('\n\n');
+      const pg = $('#amProg'), go = $('#amGo'), stop = $('#amStop');
+      aiMoreRun = true; go.disabled = true; stop.classList.remove('hide');
+      let got = [];
+      try {
+        try {
+          got = await QuizAI.compose({ mode: 'bank', sample, subject: src.map(b => b.name).join('; '), topic: '', level: $('#amLv').value, counts },
+            (s, m, p, w) => { pg.innerHTML = '<span class="aicur">' + esc(w || ('Gemini đang soạn — lượt ' + (s + 1) + '/' + m)) + '</span>'; },
+            (items) => { got = items; });
+        } catch (e) { if (e.name !== 'AbortError' || !got.length) throw e; }
+        if (!got.length) throw new Error('AI chưa soạn được câu nào — thử lại.');
+        const name = '🤖 Câu AI thêm – ' + (src.length === 1 ? src[0].name : src.length + ' file') + ' (' + new Date().toLocaleDateString('vi-VN') + ')';
+        const r = await QuizAI.itemsToBank(got, name);
+        banks.push(r.bank); await saveBanks(); renderBanks();
+        draft.groups.push({ bankId: r.bank.id, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true });
+        LS.set(K.draft, draft); renderGroups();
+        pg.innerHTML = '✅ Đã thêm <b>' + r.bank.questions.length + ' câu</b> mới thành ngân hàng “' + esc(r.bank.name) + '” và thêm nhóm lấy các câu này (sửa “Số câu” ở nhóm nếu cần). Xem / sửa câu ở tab 1.';
+        toast('AI đã thêm ' + r.bank.questions.length + ' câu', 'ok');
+      } catch (e) { pg.innerHTML = '<span style="color:var(--bad)">' + esc(e.message === 'NOKEY' ? 'Chưa có mã Gemini' : e.name === 'AbortError' ? 'Đã dừng.' : e.message) + '</span>'; }
+      finally { aiMoreRun = false; go.disabled = false; stop.classList.add('hide'); }
+    };
+  }
+  if ($('#aiMoreBtn')) $('#aiMoreBtn').onclick = () => { const box = $('#aiMore'); const open = box.classList.contains('hide'); if (open && !aiMoreRun) renderAiMore(); box.classList.toggle('hide', !open); if (open) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
 
   /** Đóng gói đề để gửi máy chủ / xem thử */
   function buildExam() {
