@@ -144,8 +144,8 @@
     if (!QuizAI.hasKey()) { toast('Chưa có mã Google Gemini (miễn phí) — thêm mã ở tab 🤖 AI soạn đề → ⚙️ Mã AI', 'warn'); QuizAI.openKey(); return; }
     const t0 = btn ? btn.textContent : ''; if (btn) btn.disabled = true;
     try {
-      const r = await QuizAI.keyBank(b, (d, n) => { if (btn) btn.textContent = '🤖 Đang tạo… ' + d + '/' + n; });
-      await saveBanks();
+      const r = await QuizAI.keyBankBg(b, (d, n) => { const x = $('[data-aikey="' + banks.indexOf(b) + '"]'); if (x) { x.disabled = true; x.textContent = '🤖 Đang tạo… ' + d + '/' + n; } });
+      renderBanks();
       toast('Gemini đã làm đáp án: ' + r.mc + ' câu trắc nghiệm' + (r.es ? ', ' + r.es + ' câu tự luận' : '') + ' — bấm “Xem / sửa” kiểm tra lại', 'ok');
     } catch (e) { if (btn) { btn.disabled = false; btn.textContent = t0; } toast('Chưa tạo được đáp án: ' + (e.message === 'NOKEY' ? 'chưa có mã Gemini' : e.message), 'bad'); }
   }
@@ -163,7 +163,7 @@
       const box = document.createElement('div'); box.className = 'msg info'; box.innerHTML = '🤖 ' + esc(b.name) + ': ' + n + ' câu chưa có đáp án — Google Gemini đang làm đáp án… <b data-p>0/' + n + '</b>';
       msg.appendChild(box);
       try {
-        const r = await QuizAI.keyBank(b, (d, m) => { const p = box.querySelector('[data-p]'); if (p) p.textContent = d + '/' + m; });
+        const r = await QuizAI.keyBankBg(b, (d, m) => { const p = box.querySelector('[data-p]'); if (p) p.textContent = d + '/' + m; });
         box.className = 'msg ok'; box.innerHTML = '🤖 ' + esc(b.name) + ': Gemini đã làm đáp án cho <b>' + r.mc + ' câu trắc nghiệm</b>' + (r.es ? ' và ' + r.es + ' câu tự luận (đáp án gợi ý)' : '') + (r.mc + r.es < n ? '; còn ' + (n - r.mc - r.es) + ' câu AI chưa chắc (câu có hình…) — thầy/cô tự đánh' : '') + '. Câu có đáp án AI được đánh dấu 🤖 — bấm “Xem / sửa” kiểm tra lại.';
       } catch (e) { box.className = 'msg warn'; box.innerHTML = '🤖 ' + esc(b.name) + ': chưa tạo được đáp án bằng AI — ' + esc(e.message === 'NOKEY' ? 'chưa có mã Gemini' : e.message) + '. Bấm nút <b>🤖 Tạo đáp án</b> ở ngân hàng để thử lại.'; }
       await saveBanks();
@@ -526,7 +526,7 @@
       '<button class="btn primary" id="amGo">✨ Tạo câu</button><button class="btn hide" id="amStop">■ Dừng</button></div>' +
       '<div class="hint" id="amProg" style="margin:6px 0 0"></div></div>';
     $('#amLv').value = st.lv || 'mix';
-    $('#amClose').onclick = () => { if (aiMoreRun) window.QuizGemini && QuizGemini.stop(); box.classList.add('hide'); };
+    $('#amClose').onclick = () => box.classList.add('hide');   // đóng khung — AI vẫn chạy tiếp (thanh báo góc dưới)
     $('#amStop').onclick = () => window.QuizGemini && QuizGemini.stop();
     $('#amGo').onclick = async () => {
       if (aiMoreRun) return;
@@ -540,28 +540,26 @@
       const counts = aiMoreKinds(src, n);
       if (!counts) return toast('Các file đã chọn không có câu AI đọc được (chỉ có câu Nghe / Nói?)', 'warn');
       const sample = src.map(b => '### ' + b.name + '\n' + QuizAI.bankText(b, 1, b.questions.length, true)).join('\n\n');
-      const pg = $('#amProg'), go = $('#amGo'), stop = $('#amStop');
-      aiMoreRun = true; go.disabled = true; stop.classList.remove('hide');
-      let got = [];
-      try {
-        try {
-          got = await QuizAI.compose({ mode: 'bank', sample, subject: src.map(b => b.name).join('; '), topic: '', level: $('#amLv').value, counts },
-            (s, m, p, w) => { pg.innerHTML = '<span class="aicur">' + esc(w || ('Gemini đang soạn — lượt ' + (s + 1) + '/' + m)) + '</span>'; },
-            (items) => { got = items; });
-        } catch (e) { if (e.name !== 'AbortError' || !got.length) throw e; }
-        if (!got.length) throw new Error('AI chưa soạn được câu nào — thử lại.');
-        const name = '🤖 Câu AI thêm – ' + (src.length === 1 ? src[0].name : src.length + ' file') + ' (' + new Date().toLocaleDateString('vi-VN') + ')';
-        const r = await QuizAI.itemsToBank(got, name);
-        banks.push(r.bank); await saveBanks(); renderBanks();
-        draft.groups.push({ bankId: r.bank.id, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true });
-        LS.set(K.draft, draft); renderGroups();
-        pg.innerHTML = '✅ Đã thêm <b>' + r.bank.questions.length + ' câu</b> mới thành ngân hàng “' + esc(r.bank.name) + '” và thêm nhóm lấy các câu này (sửa “Số câu” ở nhóm nếu cần). Xem / sửa câu ở tab 1.';
-        toast('AI đã thêm ' + r.bank.questions.length + ' câu', 'ok');
-      } catch (e) { pg.innerHTML = '<span style="color:var(--bad)">' + esc(e.message === 'NOKEY' ? 'Chưa có mã Gemini' : e.name === 'AbortError' ? 'Đã dừng.' : e.message) + '</span>'; }
-      finally { aiMoreRun = false; go.disabled = false; stop.classList.add('hide'); }
+      const name = '🤖 Câu AI thêm – ' + (src.length === 1 ? src[0].name : src.length + ' file') + ' (' + new Date().toLocaleDateString('vi-VN') + ')';
+      QuizAI.startJob('more', { mode: 'bank', sample, subject: src.map(b => b.name).join('; '), topic: '', level: $('#amLv').value, counts }, name);
+      paintAiMore();
     };
+    $('#amStop').onclick = () => QuizAI.stopJob();
+    paintAiMore();
   }
-  if ($('#aiMoreBtn')) $('#aiMoreBtn').onclick = () => { const box = $('#aiMore'); const open = box.classList.contains('hide'); if (open && !aiMoreRun) renderAiMore(); box.classList.toggle('hide', !open); if (open) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  /** Khung "Thêm câu bằng AI" theo dõi việc chạy ngầm (AI vẫn chạy khi chuyển tab / mở lại trang) */
+  function paintAiMore() {
+    const pg = $('#amProg'), go = $('#amGo'), stop = $('#amStop'); if (!pg || !window.QuizAI) return;
+    const j = QuizAI.job(), busy = QuizAI.busy(), mine = j && j.type === 'more';
+    go.disabled = !!busy; stop.classList.toggle('hide', !(busy && mine));
+    if (!mine) { pg.textContent = busy ? 'AI đang soạn đề ở tab 🤖 AI soạn đề — đợi xong rồi tạo thêm câu.' : ''; return; }
+    const n = j.items.reduce((a, it) => a + (it.type === 'passage' ? it.questions.length : 1), 0);
+    pg.innerHTML = j.status === 'run' ? '<span class="aicur">Gemini đang soạn… đã có ' + n + ' câu (tự lưu vào “' + esc(j.name) + '”, chuyển tab vẫn chạy)</span>'
+      : j.status === 'done' ? '✅ Đã thêm <b>' + n + ' câu</b> mới thành ngân hàng “' + esc(j.name) + '” và thêm nhóm lấy các câu này (sửa “Số câu” ở nhóm nếu cần). Xem / sửa câu ở tab 1.'
+      : (j.status === 'stop' ? 'Đã dừng' : '<span style="color:var(--bad)">' + esc(j.err === 'NOKEY' ? 'Chưa có mã Gemini' : j.err || 'Lỗi') + '</span>') + ' — đã lưu ' + n + ' câu. Bấm ↻ Làm tiếp ở góc dưới màn hình để soạn nốt.';
+  }
+  if (window.QuizAI) QuizAI.onJob(() => paintAiMore());
+  if ($('#aiMoreBtn')) $('#aiMoreBtn').onclick = () => { const box = $('#aiMore'); const open = box.classList.contains('hide'); if (open) renderAiMore(); box.classList.toggle('hide', !open); if (open) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
 
   /** Đóng gói đề để gửi máy chủ / xem thử */
   function buildExam() {
@@ -1074,6 +1072,9 @@
 
   /* ------------------------------- khởi động ------------------------------- */
   fillForm();
-  window.QuizTeacher = { banks: () => banks, saveBanks, addBank: async (b) => { banks.push(b); await saveBanks(); }, renderBanks, showTab, viewBank: (id) => { const i = banks.findIndex(b => b.id === id); if (i >= 0) viewBank(i); } };
-  loadBanks().then(() => { const t = LS.get(K.tab, 'banks'); showTab(conf().api ? t : (t === 'results' ? 'setup' : t)); });
+  window.QuizTeacher = { banks: () => banks, saveBanks, addBank: async (b) => { banks.push(b); await saveBanks(); }, renderBanks, showTab,
+    /* v3.8: AI lưu câu sau mỗi lượt vào cùng một ngân hàng */
+    upsertBank: async (b) => { const i = banks.findIndex(x => x.id === b.id); if (i >= 0) { b.addedAt = banks[i].addedAt || b.addedAt; banks[i] = b; } else banks.push(b); await saveBanks(); renderBanks(); if ($('#sec-build.on')) renderGroups(); },
+    addGroupFor: (id) => { draft.groups.push({ bankId: id, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true }); LS.set(K.draft, draft); renderGroups(); }, viewBank: (id) => { const i = banks.findIndex(b => b.id === id); if (i >= 0) viewBank(i); } };
+  loadBanks().then(() => { if (window.QuizAI) setTimeout(() => QuizAI.resumeAll(), 300); }).then(() => { const t = LS.get(K.tab, 'banks'); showTab(conf().api ? t : (t === 'results' ? 'setup' : t)); });
 })();

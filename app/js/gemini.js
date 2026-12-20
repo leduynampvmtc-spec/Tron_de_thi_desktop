@@ -33,6 +33,7 @@
     opts = opts || {};
     const k = key(); if (!k) throw new Error('NOKEY');
     const ctl = new AbortController(); if (!opts.parallel) { if (ctlNow) ctlNow.abort(); ctlNow = ctl; }
+    if (opts.signal) { if (opts.signal.aborted) ctl.abort(); else opts.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }   // v3.8: việc chạy ngầm có nút Dừng riêng
     const ms = await models(k); let last = '';
     const pref = ls('td.gemModel'); const order = pref && ms.includes(pref) ? [pref].concat(ms.filter(m => m !== pref)) : ms;
     const parts = Array.isArray(prompt) ? prompt : [{ text: prompt }];
@@ -44,7 +45,7 @@
           const gc = { temperature: opts.temperature != null ? opts.temperature : 0.3, maxOutputTokens: opts.maxTokens || (Array.isArray(prompt) ? 16384 : 8192) }; if (think) gc.thinkingConfig = { thinkingLevel: 'low' }; if (opts.json) gc.responseMimeType = 'application/json';
           let r;
           try { r = await fetch(GEM + 'models/' + m + ':streamGenerateContent?alt=sse', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts }], generationConfig: gc }) }); }
-          catch (e) { if (e.name === 'AbortError') throw e; throw new Error('Không kết nối được Google Gemini (đang không có mạng?).'); }
+          catch (e) { if (e.name === 'AbortError') throw e; throw Object.assign(new Error('Không kết nối được Google Gemini (đang không có mạng?).'), { net: true }); }
           if (!r.ok) {
             const t = await r.text().catch(() => ''); last = err(r.status, t);
             if (r.status === 400 && think && /thinking/i.test(t)) { ls('td.gemNoThink', '1'); continue; }
@@ -55,7 +56,8 @@
           ls('td.gemModel', m);
           const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', out = '';
           for (;;) {
-            const x = await rd.read(); if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
+            let x; try { x = await rd.read(); } catch (e) { if (e.name === 'AbortError' || ctl.signal.aborted) throw Object.assign(new Error('abort'), { name: 'AbortError' }); throw Object.assign(new Error('Mất kết nối khi AI đang trả lời.'), { net: true }); }
+            if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
             while ((i = buf.indexOf('\n')) >= 0) {
               const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line.startsWith('data:')) continue;
               try { const c = ((JSON.parse(line.slice(5)).candidates || [])[0] || {}).content; const t = c && c.parts ? c.parts.filter(p => !p.thought).map(p => p.text || '').join('') : ''; if (t) { out += t; onText && onText(out); } } catch (e) { /* bỏ qua */ }

@@ -23,6 +23,40 @@
     ? 'Bạn là giáo viên tiếng Anh giàu kinh nghiệm, chuyên ra đề và luyện thi TOEIC cho sinh viên cao đẳng Việt Nam (trình độ A2–B1), Trường Cao đẳng Dầu khí. Câu hỏi tiếng Anh chuẩn, tự nhiên, đúng văn phong TOEIC (công sở, kinh doanh, kỹ thuật, an toàn). Giải thích và nhận xét bằng tiếng Việt. Không bịa: không chắc thì nói rõ.'
     : 'Bạn là giảng viên giàu kinh nghiệm của Trường Cao đẳng Dầu khí (PV College), chuyên ra đề kiểm tra, đề thi cho học sinh, sinh viên cao đẳng / trung cấp các môn học, mô đun kỹ thuật và môn chung (vận hành, cơ khí, điện, tự động hóa, hóa dầu, an toàn, chính trị, pháp luật…). Viết bằng tiếng Việt chuẩn, thuật ngữ chính xác, đúng chương trình. Không bịa: không chắc thì nói rõ.';
 
+  /* =========================== v3.8: chạy ngầm, tự làm tiếp =========================== */
+  // Điện thoại / máy tính chuyển sang ứng dụng khác thì trình duyệt cắt kết nối → không báo lỗi, không làm lại từ đầu:
+  // đợi mở lại ứng dụng (hoặc có mạng lại) rồi làm tiếp đúng lượt đang dở. Phần đã làm được lưu ngay sau mỗi lượt.
+  const onlineNow = () => !document.hidden && navigator.onLine !== false;
+  function waitVisible() {
+    return new Promise(res => {
+      if (onlineNow()) return res();
+      const f = () => { if (onlineNow()) { document.removeEventListener('visibilitychange', f); window.removeEventListener('online', f); window.removeEventListener('focus', f); setTimeout(res, 600); } };
+      document.addEventListener('visibilitychange', f); window.addEventListener('online', f); window.addEventListener('focus', f);
+    });
+  }
+  const transient = (e) => !!(e && (e.net || /mạng|kết nối|network|fetch|load failed|không đúng dạng|không trả lời|bận|quá tải|429|500|503/i.test(e.message || '')));
+  /** Gọi fn(); lỗi do chạy nền / mất mạng → đợi rồi gọi lại; lỗi tạm thời → thử lại vài lần. Chỉ dừng khi bấm Dừng. */
+  async function retrying(fn, signal, onWait) {
+    let tries = 0, hidTries = 0;
+    for (;;) {
+      const wasHidden = !onlineNow();
+      try { return await fn(); } catch (e) {
+        if (signal && signal.aborted) throw Object.assign(new Error('Đã dừng'), { name: 'AbortError' });
+        if (e.message === 'NOKEY') throw e;
+        if (wasHidden || !onlineNow()) {
+          if (++hidTries > 60) throw e;
+          onWait && onWait('⏸ Ứng dụng đang chạy nền / mất mạng — mở lại là AI tự làm tiếp (không làm lại từ đầu)…');
+          await waitVisible(); continue;
+        }
+        if ((e.name === 'AbortError' || transient(e)) && ++tries <= 4) {
+          onWait && onWait('Kết nối bị ngắt — tự thử lại lần ' + tries + '/4…');
+          await new Promise(r => setTimeout(r, 2500 * tries)); continue;
+        }
+        throw e;
+      }
+    }
+  }
+
   /* =========================== tạo đáp án cho câu chưa có =========================== */
   /** Các câu cần AI làm đáp án: trắc nghiệm chưa có đáp án (có chữ ở phương án) + tự luận chưa có đáp án gợi ý */
   function needKey(b) {
@@ -36,7 +70,8 @@
   }
   const mcNeed = (b) => needKey(b).filter(i => b.questions[i].type === 'mc').length;
   /** AI chọn đáp án (từng lượt 20 câu); ghi vào ngân hàng; đánh dấu q.aiKey, giải thích vào q.explain (học sinh xem khi xem lại bài) */
-  async function keyBank(b, onProg) {
+  async function keyBank(b, onProg, o) {
+    o = o || {};   // v3.8: o.onBatch() lưu sau mỗi lượt; o.signal để Dừng; o.onWait báo đang chờ
     const todo = needKey(b); if (!todo.length) return { mc: 0, es: 0 };
     if (!G() || !G().key()) throw new Error('NOKEY');
     const sys = SYS + ' Trả lời CHỈ bằng JSON, không markdown.';
@@ -52,9 +87,12 @@
         else lines.push('ID ' + i + ' [tự luận' + (q.pts ? ', ' + q.pts + ' điểm' : '') + ']' + img + ': ' + (q.text || strip(q.stem)));
       });
       const prompt = 'Làm đáp án cho các câu dưới đây.\n- Câu trắc nghiệm: chọn MỘT phương án đúng nhất ("answer" là chữ cái A, B, C…); nếu không thể xác định (ví dụ cần xem hình) thì "answer": "?".\n- Câu tự luận: "answer" là đáp án gợi ý ngắn gọn, ý chính kèm thang điểm nếu có điểm (tối đa 120 từ).\n- "why": giải thích rất ngắn bằng tiếng Việt (tối đa 30 từ).\nTrả về mảng JSON đúng dạng: [{"id": <số ID>, "answer": "...", "why": "..."}]\n\n' + lines.join('\n\n');
-      const r = await G().ask(sys, prompt, null, null, { json: true, maxTokens: 16384, temperature: 0.2 });
-      const arr = G().json(r.text);
-      if (!Array.isArray(arr)) throw new Error('Gemini trả lời không đúng dạng — thử lại sau ít phút.');
+      const arr = await retrying(async () => {
+        const r = await G().ask(sys, prompt, null, w => o.onWait && o.onWait(w), { json: true, maxTokens: 16384, temperature: 0.2, parallel: true, signal: o.signal });
+        const a = G().json(r.text);
+        if (!Array.isArray(a)) throw new Error('Gemini trả lời không đúng dạng — thử lại sau ít phút.');
+        return a;
+      }, o.signal, o.onWait);
       arr.forEach(o => {
         const i = parseInt(o && o.id, 10), q = b.questions[i]; if (!q || !part.includes(i)) return;
         const why = o.why ? String(o.why).slice(0, 400) : '';
@@ -69,6 +107,7 @@
         }
       });
       done += part.length; onProg && onProg(done, todo.length);
+      if (o.onBatch) await o.onBatch();   // lưu ngay phần đã có đáp án — tắt giữa chừng không mất
     }
     return { mc, es };
   }
@@ -199,23 +238,23 @@
   }
 
   let composing = false;
-  async function compose(opts, onProg, onItems) {
+  function planOf(counts) {
     const plan = [];
-    KINDS.forEach(k => { let n = Math.max(0, Math.min(k.unit === 'đoạn' ? 20 : 200, +opts.counts[k.id] || 0)); while (n > 0) { const m = Math.min(n, k.batch); plan.push({ kind: k.id, n: m }); n -= m; } });
-    if (!plan.length) throw new Error('Chọn số câu cần soạn (ít nhất 1).');
-    const items = [], seen = [];
+    KINDS.forEach(k => { let n = Math.max(0, Math.min(k.unit === 'đoạn' ? 20 : 200, +(counts || {})[k.id] || 0)); while (n > 0) { const m = Math.min(n, k.batch); plan.push({ kind: k.id, n: m }); n -= m; } });
+    return plan;
+  }
+  /** Soạn MỘT lượt (một dạng câu) — tự thử lại khi mất kết nối / chạy nền */
+  async function composeStep(opts, p, seen, signal, onWait) {
     let src = '';
-    if (opts.mode === 'doc') src = '\n\nTÀI LIỆU (chỉ ra câu hỏi về kiến thức có trong tài liệu này, bám sát nội dung; không hỏi về số trang, tên tài liệu):\n"""\n' + opts.doc.slice(0, 90000) + '\n"""';
-    else if (opts.mode === 'bank') src = '\n\nCÁC CÂU MẪU (soạn câu MỚI cùng kiến thức, cùng dạng và độ khó, nhưng KHÁC nội dung / số liệu / cách hỏi; tuyệt đối không chép lại câu mẫu):\n"""\n' + opts.sample.slice(0, 60000) + '\n"""';
-    for (let s = 0; s < plan.length; s++) {
-      const p = plan[s];
-      onProg && onProg(s, plan.length, p);
-      const avoid = seen.length ? '\n\nĐÃ CÓ CÁC CÂU SAU — KHÔNG lặp lại hoặc hỏi lại cùng ý:\n' + seen.slice(-80).map(t => '- ' + t).join('\n') : '';
-      const prompt = (EN ? 'Đề tiếng Anh' : 'Đề môn: ' + (opts.subject || '(theo chủ đề bên dưới)')) + '\nChủ đề / yêu cầu của giáo viên: ' + (opts.topic || '(không ghi — tự chọn nội dung phù hợp' + (opts.mode === 'doc' ? ' theo tài liệu' : opts.mode === 'bank' ? ' theo câu mẫu' : '') + ')') +
-        '\nĐối tượng: ' + (opts.target || (EN ? 'sinh viên cao đẳng (A2–B1)' : 'học sinh, sinh viên cao đẳng / trung cấp')) + '\nMức độ: ' + LVTXT[opts.level || 'mix'] + '.' +
-        '\n\nYÊU CẦU: ' + kindPrompt(p.kind, p.n) + '\nĐáp án đúng phải chính xác tuyệt đối; vị trí đáp án đúng phân bố đều A, B, C, D. Không đánh số câu, không ghi "A." trước phương án.' + src + avoid +
-        '\n\nTrả về JSON: {"items":[ … ]} gồm đúng ' + p.n + ' phần tử.';
-      const r = await G().ask(SYS + ' Trả lời CHỈ bằng JSON hợp lệ, không markdown.', prompt, null, (w) => onProg && onProg(s, plan.length, p, w), { json: true, maxTokens: 32768, temperature: 0.7 });
+    if (opts.mode === 'doc') src = '\n\nTÀI LIỆU (chỉ ra câu hỏi về kiến thức có trong tài liệu này, bám sát nội dung; không hỏi về số trang, tên tài liệu):\n"""\n' + String(opts.doc || '').slice(0, 90000) + '\n"""';
+    else if (opts.mode === 'bank') src = '\n\nCÁC CÂU MẪU (soạn câu MỚI cùng kiến thức, cùng dạng và độ khó, nhưng KHÁC nội dung / số liệu / cách hỏi; tuyệt đối không chép lại câu mẫu):\n"""\n' + String(opts.sample || '').slice(0, 60000) + '\n"""';
+    const avoid = seen.length ? '\n\nĐÃ CÓ CÁC CÂU SAU — KHÔNG lặp lại hoặc hỏi lại cùng ý:\n' + seen.slice(-80).map(t => '- ' + t).join('\n') : '';
+    const prompt = (EN ? 'Đề tiếng Anh' : 'Đề môn: ' + (opts.subject || '(theo chủ đề bên dưới)')) + '\nChủ đề / yêu cầu của giáo viên: ' + (opts.topic || '(không ghi — tự chọn nội dung phù hợp' + (opts.mode === 'doc' ? ' theo tài liệu' : opts.mode === 'bank' ? ' theo câu mẫu' : '') + ')') +
+      '\nĐối tượng: ' + (opts.target || (EN ? 'sinh viên cao đẳng (A2–B1)' : 'học sinh, sinh viên cao đẳng / trung cấp')) + '\nMức độ: ' + LVTXT[opts.level || 'mix'] + '.' +
+      '\n\nYÊU CẦU: ' + kindPrompt(p.kind, p.n) + '\nĐáp án đúng phải chính xác tuyệt đối; vị trí đáp án đúng phân bố đều A, B, C, D. Không đánh số câu, không ghi "A." trước phương án.' + src + avoid +
+      '\n\nTrả về JSON: {"items":[ … ]} gồm đúng ' + p.n + ' phần tử.';
+    return retrying(async () => {
+      const r = await G().ask(SYS + ' Trả lời CHỈ bằng JSON hợp lệ, không markdown.', prompt, null, w => onWait && onWait(w), { json: true, maxTokens: 32768, temperature: 0.7, parallel: true, signal });
       let o = G().json(r.text); if (Array.isArray(o)) o = { items: o };
       const arr = o && Array.isArray(o.items) ? o.items : null;
       if (!arr) throw new Error('Gemini trả lời không đúng dạng — bấm Soạn lại hoặc giảm số câu.');
@@ -226,12 +265,112 @@
           if (String(x.text || '').trim().length > 40 && qs.length) got.push({ type: 'passage', kind: p.kind, title: String(x.title || ''), text: String(x.text), questions: qs });
         } else { const q = cleanQ(x, p.kind); if (q) got.push(Object.assign(q, { kind: p.kind })); }
       });
-      got.forEach(it => { (it.type === 'passage' ? it.questions : [it]).forEach(q => seen.push(String(q.stem || it.text || '').replace(/\s+/g, ' ').slice(0, 90))); });
-      items.push.apply(items, got);
-      onItems && onItems(items, r.model);
+      lastModel = r.model;
+      return got;
+    }, signal, onWait);
+  }
+  const seenOf = (items) => { const out = []; items.forEach(it => (it.type === 'passage' ? it.questions : [it]).forEach(q => out.push(String(q.stem || it.text || '').replace(/\s+/g, ' ').slice(0, 90)))); return out; };
+  /** Soạn cả đề (không lưu việc dở — dùng cho thử nghiệm / gọi trực tiếp) */
+  async function compose(opts, onProg, onItems) {
+    const plan = planOf(opts.counts); if (!plan.length) throw new Error('Chọn số câu cần soạn (ít nhất 1).');
+    const items = [];
+    for (let s = 0; s < plan.length; s++) {
+      onProg && onProg(s, plan.length, plan[s]);
+      items.push.apply(items, await composeStep(opts, plan[s], seenOf(items), null, (w) => onProg && onProg(s, plan.length, plan[s], w)));
+      onItems && onItems(items, lastModel);
     }
     return items;
   }
+
+  /* ---------- v3.8: VIỆC SOẠN CHẠY NGẦM — lưu sau mỗi lượt, mở lại tự làm tiếp ---------- */
+  const JOBK = 'td.aiJob.' + (EN ? 'en' : 'mh');
+  let job = null, jobCtl = null, jobMsg = '';
+  const jobLoad = () => jget(JOBK, null), jobSave = () => { if (job) { try { localStorage.setItem(JOBK, JSON.stringify(job)); } catch (e) { const j = Object.assign({}, job, { opts: Object.assign({}, job.opts, { doc: '', sample: '' }) }); jset(JOBK, j); } } };
+  const nQ = (items) => (items || []).reduce((a, it) => a + (it.type === 'passage' ? it.questions.length : 1), 0);
+  const listeners = [];
+  const emit = () => { paintBadge(); listeners.forEach(f => { try { f(job, jobMsg); } catch (e) { /* bỏ qua */ } }); };
+  function totalOf(j) { return j.plan.reduce((a, p) => a + (KINDS.find(k => k.id === p.kind).unit === 'đoạn' ? p.n * 3 : p.n), 0); }
+  /** Lưu các câu đã soạn vào ngân hàng (cùng một ngân hàng, cập nhật sau mỗi lượt) */
+  async function jobToBank() {
+    if (!job.items.length || !T()) return;
+    const r = await itemsToBank(job.items, job.name);
+    const b = r.bank; b.id = job.bankId; b.aiJob = job.id;
+    await T().upsertBank(b);
+    if (job.type === 'more' && !job.grouped) { T().addGroupFor(b.id); job.grouped = true; }
+  }
+  async function runJob() {
+    if (!job || composing) return;
+    if (!G() || !G().key()) { job.status = 'err'; job.err = 'NOKEY'; jobSave(); emit(); return; }
+    composing = true; jobCtl = new AbortController(); job.status = 'run'; job.err = ''; jobSave(); jobMsg = ''; emit();
+    try {
+      while (job.step < job.plan.length) {
+        const p = job.plan[job.step], k = KINDS.find(x => x.id === p.kind);
+        jobMsg = 'Gemini đang soạn ' + p.n + ' ' + k.unit + ' “' + k.t.split(' (')[0] + '” — lượt ' + (job.step + 1) + '/' + job.plan.length; emit();
+        const got = await composeStep(job.opts, p, seenOf(job.items), jobCtl.signal, (w) => { jobMsg = w; emit(); });
+        job.items = job.items.concat(got); job.step++; job.model = lastModel;
+        await jobToBank(); jobSave(); jobMsg = ''; emit();
+      }
+      job.status = 'done'; job.doneAt = Date.now(); jobSave(); emit();
+      toast('🤖 AI đã soạn xong ' + nQ(job.items) + ' câu — đã lưu vào ngân hàng “' + job.name + '”', 'ok');
+    } catch (e) {
+      if (e.name === 'AbortError') { job.status = 'stop'; } else { job.status = 'err'; job.err = e.message; }
+      if (job.items.length) await jobToBank().catch(() => {});
+      jobSave(); emit();
+    } finally { composing = false; jobCtl = null; }
+  }
+  /** Bắt đầu việc soạn mới (type 'compose' ở tab AI, 'more' ở Nhóm câu hỏi) */
+  function startJob(type, opts, name) {
+    if (composing) { toast('AI đang soạn dở một việc — đợi xong hoặc bấm Dừng', 'warn'); return false; }
+    const plan = planOf(opts.counts);
+    if (!plan.length) { toast('Ghi số câu cần soạn', 'warn'); return false; }
+    job = { id: 'j' + Date.now().toString(36), type, opts, plan, step: 0, items: [], name, bankId: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), status: 'run', t0: Date.now() };
+    jobSave(); runJob(); return true;
+  }
+  function stopJob() { if (jobCtl) jobCtl.abort(); }
+  function closeJob() { if (composing) return; job = null; ls(JOBK, null); emit(); }
+  /* Thanh báo nổi — thấy ở mọi tab, AI vẫn chạy khi chuyển tab */
+  function paintBadge() {
+    let el = document.getElementById('aiJobBadge');
+    if (!job && !keyRun) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'aiJobBadge'; document.body.appendChild(el); }
+    let h = '';
+    if (keyRun) h += '<div>🤖 ' + esc(keyRun) + '</div>';
+    if (job) {
+      const n = nQ(job.items), tot = totalOf(job);
+      if (job.status === 'run') h += '<div><span class="aicur">🤖 AI đang soạn: <b>' + n + '/' + tot + '</b> câu</span>' + (jobMsg ? '<div class="sm">' + esc(jobMsg) + '</div>' : '<div class="sm">Chuyển tab vẫn chạy tiếp · phần đã soạn tự lưu vào “' + esc(job.name) + '”</div>') + '<button class="btn sm" data-jb="stop">■ Dừng</button></div>';
+      else if (job.status === 'done') h += '<div>✅ AI đã soạn xong <b>' + n + ' câu</b> — đã lưu vào ngân hàng “' + esc(job.name) + '”<div class="row" style="margin-top:4px"><button class="btn sm" data-jb="view">Xem / sửa</button><button class="btn sm" data-jb="close">Đóng</button></div></div>';
+      else h += '<div>' + (job.status === 'stop' ? '⏸ Đã dừng' : '⚠ ' + esc(job.err === 'NOKEY' ? 'Chưa có mã Gemini' : job.err || 'Lỗi')) + ' — đã soạn <b>' + n + '/' + tot + '</b> câu (đã lưu)<div class="row" style="margin-top:4px"><button class="btn sm primary" data-jb="resume">↻ Làm tiếp</button><button class="btn sm" data-jb="close">Đóng</button></div></div>';
+    }
+    el.innerHTML = h;
+    $$('[data-jb]', el).forEach(b => b.onclick = () => {
+      const a = b.dataset.jb;
+      if (a === 'stop') stopJob(); else if (a === 'close') closeJob(); else if (a === 'resume') runJob();
+      else if (a === 'view' && T()) { const id = job.bankId; T().showTab('banks'); T().viewBank(id); }
+    });
+  }
+  /* ---------- tạo đáp án chạy ngầm (đề mới nạp, nút 🤖 Tạo đáp án) ---------- */
+  let keyRun = '';
+  async function keyBankBg(b, onProg) {
+    b.aiKeyPending = true; await T().saveBanks();
+    const n0 = needKey(b).length;
+    const prog = (d, n) => { keyRun = b.name + ': AI đang làm đáp án ' + d + '/' + n + ' câu (chuyển tab vẫn chạy tiếp)'; emit(); onProg && onProg(d, n); };
+    try {
+      const r = await keyBank(b, prog, { onBatch: () => T().saveBanks(), onWait: (w) => { keyRun = b.name + ': ' + w; emit(); } });
+      delete b.aiKeyPending; await T().saveBanks(); return r;
+    } catch (e) { if (needKey(b).length === n0) delete b.aiKeyPending; await T().saveBanks(); throw e; }
+    finally { keyRun = ''; emit(); }
+  }
+  /** Mở lại trang: việc soạn / tạo đáp án đang dở → tự làm tiếp */
+  async function resumeAll() {
+    const j = jobLoad();
+    if (j && !job) { job = j; if (job.status === 'run') { if (G() && G().key()) runJob(); else { job.status = 'stop'; emit(); } } else emit(); }
+    if (!T() || !G() || !G().key()) return;
+    for (const b of T().banks()) {
+      if (b.aiKeyPending && needKey(b).length) { try { await keyBankBg(b); toast('🤖 ' + b.name + ': AI đã làm xong đáp án còn dở', 'ok'); T().renderBanks(); } catch (e) { /* để nút Tạo đáp án */ } }
+      else if (b.aiKeyPending) { delete b.aiKeyPending; await T().saveBanks(); }
+    }
+  }
+
   /** Câu AI soạn → ngân hàng (đọc lại bằng docx.js như file Word thật) + file Word */
   async function itemsToBank(items, name) {
     // xếp theo thứ tự Part cho đề Tiếng Anh: Part 5 (và điền từ) → Part 6 → Part 7 → Viết
@@ -269,6 +408,9 @@
   .aimeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:.84rem;color:var(--muted,#667)}
   .aicur::after{content:"▍";animation:aiblink 1s steps(2) infinite;color:var(--accent,#e8a317)}@keyframes aiblink{50%{opacity:0}}
   .bank .aibtn{white-space:nowrap}
+  #aiJobBadge{position:fixed;right:14px;bottom:14px;z-index:900;max-width:min(380px,calc(100vw - 28px));background:#fff;border:1px solid var(--line);border-left:4px solid var(--accent,#e8a317);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:10px 12px;font-size:.9rem;line-height:1.45}
+  #aiJobBadge>div+div{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+  #aiJobBadge .sm{font-size:.8rem;color:var(--muted,#667)}#aiJobBadge .btn{margin-top:4px}
   `;
   function keyBoxHtml() {
     return '<details class="card aiset" id="aiset"><summary><b>⚙️ Mã AI</b> <span class="hint" style="margin:0" id="kSum"></span></summary>' +
@@ -352,9 +494,9 @@
       e.target.value = '';
     };
     $('#aiGo').onclick = runCompose;
-    $('#aiStop').onclick = () => { G().stop(); };
+    $('#aiStop').onclick = () => stopJob();
     keyState();
-    if (lastItems && lastItems.length) showPreview(lastItems, true);
+    paintMake();
   }
   function readForm() {
     const counts = {}; $$('[data-kind]').forEach(i => { counts[i.dataset.kind] = Math.max(0, +i.value || 0); });
@@ -362,7 +504,7 @@
   }
   function saveForm() { jset(KP + 'make', readForm()); }
   async function runCompose() {
-    if (composing) return;
+    if (composing) return toast('AI đang soạn dở — đợi xong hoặc bấm Dừng', 'warn');
     if (!G() || !G().key()) { toast('Chưa có mã Google Gemini — thêm mã ở mục ⚙️ Mã AI', 'warn'); openKeyBox(); return; }
     const o = readForm(); saveForm();
     if (o.mode === 'topic' && !o.topic && !o.subject) return toast('Ghi chủ đề / nội dung cần soạn (hoặc chọn soạn theo tài liệu)', 'warn');
@@ -372,45 +514,38 @@
       o.sample = bankText(b, 1, b.questions.length, true); if (!o.subject) o.subject = b.name;
     }
     const total = Object.keys(o.counts).reduce((a, k) => a + o.counts[k], 0); if (!total) return toast('Ghi số câu cần soạn', 'warn');
-    composing = true; const go = $('#aiGo'), stop = $('#aiStop'), pg = $('#aiProg');
-    go.disabled = true; stop.classList.remove('hide'); lastItems = null; $('#aiOut').innerHTML = '';
-    const t0 = Date.now();
-    try {
-      const items = await compose(o, (s, n, p, w) => { const k = KINDS.find(x => x.id === p.kind); pg.innerHTML = '<span class="aicur">' + esc(w || ('Gemini đang soạn ' + p.n + ' ' + k.unit + ' “' + k.t.split(' (')[0] + '” — lượt ' + (s + 1) + '/' + n)) + '</span>'; },
-        (items, model) => { lastModel = model; lastItems = items; showPreview(items, false); });
-      lastItems = items; pg.textContent = 'Xong · ' + ((Date.now() - t0) / 1000).toFixed(0) + ' giây';
-      showPreview(items, true);
-    } catch (e) {
-      if (e.name === 'AbortError') pg.textContent = 'Đã dừng.' + (lastItems && lastItems.length ? ' Vẫn lưu được phần đã soạn.' : '');
-      else { pg.innerHTML = '<span style="color:var(--bad)">' + esc(e.message === 'NOKEY' ? 'Chưa có mã Gemini' : e.message) + '</span>'; if (e.message === 'NOKEY') openKeyBox(); }
-      if (lastItems && lastItems.length) showPreview(lastItems, true);
-    } finally { composing = false; go.disabled = false; stop.classList.add('hide'); }
+    const name = o.name || (EN ? 'Đề TOEIC AI soạn' : 'Đề AI soạn') + ' ' + new Date().toLocaleDateString('vi-VN');
+    startJob('compose', o, name);
   }
+  /** Khung soạn đề theo dõi việc chạy ngầm (vẫn đúng khi chuyển tab rồi quay lại) */
+  function paintMake() {
+    const go = $('#aiGo'), stop = $('#aiStop'), pg = $('#aiProg'); if (!go) return;
+    const mine = job && job.type === 'compose';
+    const run = composing && job;
+    go.disabled = !!run; stop.classList.toggle('hide', !(run && mine));
+    if (!mine) { if (pg) pg.textContent = run ? 'AI đang soạn câu cho mục Nhóm câu hỏi (tab 2)…' : ''; return; }
+    pg.innerHTML = job.status === 'run' ? '<span class="aicur">' + esc(jobMsg || 'Gemini đang soạn…') + '</span>'
+      : job.status === 'done' ? 'Xong · đã lưu ' + nQ(job.items) + ' câu vào ngân hàng “' + esc(job.name) + '”'
+      : job.status === 'stop' ? 'Đã dừng — phần đã soạn đã lưu. Bấm ↻ Làm tiếp ở góc dưới để soạn nốt.'
+      : '<span style="color:var(--bad)">' + esc(job.err === 'NOKEY' ? 'Chưa có mã Gemini' : job.err || '') + '</span>';
+    if (job.items.length) showPreview(job.items, job.status !== 'run');
+  }
+  listeners.push(() => paintMake());
   function showPreview(items, done) {
     const out = $('#aiOut'); if (!out) return;
-    let n = 0; const nq = items.reduce((a, it) => a + (it.type === 'passage' ? it.questions.length : 1), 0);
+    let n = 0; const nq = nQ(items);
     const cnt = {}; items.forEach(it => { cnt[it.kind] = (cnt[it.kind] || 0) + (it.type === 'passage' ? it.questions.length : 1); });
     const qh = (q) => '<div class="q"><b>Câu ' + (++n) + '.</b> ' + esc(q.stem || '').replace(/\[([^\]\n]{1,160})\]/g, '<u><b>[$1]</b></u>') +
       (q.type === 'mc' ? q.options.map((o, k) => '<div class="o' + (k === q.k ? ' ok' : '') + '">' + LET[k] + ') ' + esc(o) + (k === q.k ? ' ✓' : '') + '</div>').join('') : '') +
       (q.type === 'essay' ? '<div class="ex"><b>Đáp án gợi ý (' + q.points + ' điểm):</b> ' + esc(q.answer) + '</div>' : '') + (q.explain ? '<div class="ex">🤖 ' + esc(q.explain) + '</div>' : '') + '</div>';
+    const name = job ? job.name : 'Đề AI soạn';
     out.innerHTML = '<div class="card"><div class="row"><h3 style="margin:0;flex:1">' + (done ? '✅ AI đã soạn ' : '⏳ Đang soạn… ') + nq + ' câu</h3>' +
-      (done && nq ? '<button class="btn primary" id="aiSave">💾 Lưu thành ngân hàng câu hỏi</button><button class="btn" id="aiWord">⬇ Tải file Word</button>' : '') + '</div>' +
+      (nq ? '<span class="pill ok" id="aiSave">💾 Đã tự lưu vào ngân hàng “' + esc(name) + '”</span><button class="btn" id="aiWord">⬇ Tải file Word</button>' : '') + '</div>' +
       '<div class="hint" style="margin:4px 0 0">' + KINDS.filter(k => cnt[k.id]).map(k => k.t.split(' (')[0] + ': ' + cnt[k.id] + ' câu').join(' · ') + (lastModel ? ' · ' + esc(lastModel) : '') + '</div>' +
       '<div class="aiprev">' + items.map(it => it.type === 'passage' ? '<div class="ps"><b>' + esc(it.title || 'Đoạn văn') + '</b>\n' + esc(String(it.text).replace(/\[\[(\d+)\]\]/g, '-------($1)')) + '</div>' + it.questions.map(qh).join('') : qh(it)).join('') + '</div>' +
-      (done && nq ? '<div class="hint" style="margin-top:8px">Lưu xong: sang tab <b>2. Tạo đề &amp; link</b> chọn ngân hàng này để tạo bài thi. Muốn sửa câu: bấm “Xem / sửa” ở ngân hàng, hoặc tải file Word, sửa rồi nạp lại.</div>' : '') + '</div>';
-    const nm = () => ($('#aiName') && $('#aiName').value.trim()) || (EN ? 'Đề TOEIC AI soạn' : 'Đề AI soạn') + ' ' + new Date().toLocaleDateString('vi-VN');
-    if ($('#aiSave')) $('#aiSave').onclick = async (e) => {
-      e.target.disabled = true;
-      try {
-        const r = await itemsToBank(items, nm());
-        await T().addBank(r.bank);
-        toast('Đã lưu ngân hàng “' + r.bank.name + '” — ' + r.bank.questions.length + ' câu', 'ok');
-        e.target.textContent = '✓ Đã lưu (' + r.bank.questions.length + ' câu)';
-        if (r.warnings && r.warnings.length) out.querySelector('.card').insertAdjacentHTML('beforeend', '<div class="msg warn">' + r.warnings.map(esc).join('<br>') + '</div>');
-      } catch (er) { e.target.disabled = false; toast('Chưa lưu được: ' + er.message, 'bad'); }
-    };
+      (nq ? '<div class="hint" style="margin-top:8px">Câu soạn xong <b>tự lưu</b> vào ngân hàng sau mỗi lượt — chuyển tab, tắt máy giữa chừng cũng không mất, mở lại AI tự soạn tiếp. Dùng ở tab <b>2. Tạo đề &amp; link</b>; sửa câu: bấm “Xem / sửa” ở ngân hàng, hoặc tải file Word, sửa rồi nạp lại.</div>' : '') + '</div>';
     if ($('#aiWord')) $('#aiWord').onclick = async () => {
-      try { const r = await itemsToBank(items, nm()); QA.download(r.blob, nm().replace(/[\\/:*?"<>|]+/g, '_') + '.docx'); }
+      try { const r = await itemsToBank(items, name); QA.download(r.blob, name.replace(/[\\/:*?"<>|]+/g, '_') + '.docx'); }
       catch (er) { toast('Không tạo được file Word: ' + er.message, 'bad'); }
     };
   }
@@ -494,8 +629,8 @@
 
   buildUI();
   window.QuizAI = {
-    hasKey: () => !!(G() && G().key()), keyBank, needKey, mcNeed, bankText, compose, itemsToBank, toLines,
-    onShow() { if (!composing) renderMake(); bindKeyHolder(); if (!$('#aiAnal').classList.contains('hide')) renderAnal(); keyState(); },
+    hasKey: () => !!(G() && G().key()), keyBank, keyBankBg, resumeAll, startJob, stopJob, onJob: (f) => listeners.push(f), job: () => job, busy: () => composing, needKey, mcNeed, bankText, compose, itemsToBank, toLines,
+    onShow() { renderMake(); bindKeyHolder(); if (!$('#aiAnal').classList.contains('hide')) renderAnal(); keyState(); },
     openKey() { const t = document.querySelector('.tab[data-tab="ai"]'); if (t) t.click(); setTimeout(openKeyBox, 50); }
   };
   function bindKeyHolder() { /* hộp mã AI dựng một lần, chỉ cập nhật trạng thái */ keyState(); }
