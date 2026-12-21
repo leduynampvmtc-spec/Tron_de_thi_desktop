@@ -112,6 +112,26 @@
     return { mc, es };
   }
 
+  /* =========================== v3.9: AI CHẤM BÀI TỰ LUẬN (chữ gõ + ảnh chụp bài làm) =========================== */
+  /** o = { stem (html), answer (html đáp án / thang điểm, có thể trống), max, text, imgs: [{mime, b64}], signal, onWait } → { score, comment, read } */
+  async function gradeEssay(o) {
+    if (!G() || !G().key()) throw new Error('NOKEY');
+    const max = +o.max || 1;
+    const intro = 'Chấm câu tự luận sau như giáo viên chấm thi, công bằng, theo ý.\n\nĐỀ: ' + strip(o.stem) + '\nĐIỂM TỐI ĐA: ' + max +
+      '\n' + (strip(o.answer) ? 'ĐÁP ÁN / THANG ĐIỂM CỦA GIÁO VIÊN: ' + strip(o.answer) : 'ĐỀ CHƯA CÓ ĐÁP ÁN: tự xây dựng đáp án chuẩn (các ý chính, điểm từng ý) rồi chấm theo đó.') +
+      '\n\nBÀI LÀM CỦA HỌC SINH' + (o.imgs && o.imgs.length ? ' (phần gõ chữ bên dưới, kèm ' + o.imgs.length + ' ảnh chụp bài viết tay — đọc kỹ chữ viết tay trong ảnh)' : '') + ':\n' + (String(o.text || '').trim() || '(không gõ chữ)') +
+      '\n\nYêu cầu: cho điểm từ 0 đến ' + max + ' (làm tròn 0,25), đúng ý nào cho điểm ý đó, sai kiến thức không cho điểm; bài trống hoặc không liên quan → 0.' +
+      '\nTrả về CHỈ JSON: {"score": <số>, "comment": "<nhận xét ngắn tiếng Việt: đạt ý nào, thiếu / sai ý nào (tối đa 60 từ)>", "read": "<tóm tắt nội dung đọc được từ ảnh, nếu có (tối đa 40 từ)>"}';
+    const parts = [{ text: intro }].concat((o.imgs || []).map(im => ({ inline_data: { mime_type: im.mime || 'image/jpeg', data: im.b64 } })));
+    return retrying(async () => {
+      const r = await G().ask(SYS + ' Trả lời CHỈ bằng JSON hợp lệ.', parts, null, w => o.onWait && o.onWait(w), { json: true, maxTokens: 4096, temperature: 0.1, parallel: true, signal: o.signal });
+      const j = G().json(r.text);
+      if (!j || j.score == null || isNaN(+j.score)) throw new Error('Gemini trả lời không đúng dạng — thử lại.');
+      const sc = Math.max(0, Math.min(max, Math.round(+j.score * 4) / 4));
+      return { score: sc, comment: String(j.comment || '').slice(0, 600), read: String(j.read || '').slice(0, 400), model: r.model };
+    }, o.signal, o.onWait);
+  }
+
   /* =========================== chuyển đề thành chữ để gửi AI =========================== */
   function bankText(b, from, to, withKey) {
     const out = []; let lastG = null;
@@ -629,7 +649,7 @@
 
   buildUI();
   window.QuizAI = {
-    hasKey: () => !!(G() && G().key()), keyBank, keyBankBg, resumeAll, startJob, stopJob, onJob: (f) => listeners.push(f), job: () => job, busy: () => composing, needKey, mcNeed, bankText, compose, itemsToBank, toLines,
+    hasKey: () => !!(G() && G().key()), gradeEssay, keyBank, keyBankBg, resumeAll, startJob, stopJob, onJob: (f) => listeners.push(f), job: () => job, busy: () => composing, needKey, mcNeed, bankText, compose, itemsToBank, toLines,
     onShow() { renderMake(); bindKeyHolder(); if (!$('#aiAnal').classList.contains('hide')) renderAnal(); keyState(); },
     openKey() { const t = document.querySelector('.tab[data-tab="ai"]'); if (t) t.click(); setTimeout(openKeyBox, 50); }
   };

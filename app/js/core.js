@@ -2,7 +2,7 @@
  * core.js — Lõi trộn đề / chấm điểm (dùng chung cho trình duyệt và
  * máy chủ Google Apps Script). Phần mềm: Lê Duy Nam — GV Trường CĐ Dầu khí
  * ===================================================================== */
-var QC_VERSION = '3.3';
+var QC_VERSION = '3.4';
 
 function QC_hash(str) {
   var h1 = 0xdeadbeef ^ 0, h2 = 0x41c6ce57 ^ 0;
@@ -108,6 +108,21 @@ function QC_buildPaper(exam, seedStr) {
     var units;
     if (g.pick === 'fixed') {
       units = toUnits(QC_parseList(g.list, qs.length).filter(function (i) { return QC_usable(qs[i]) && !used[g.bank][i] && okSkill(i); }));
+    } else if ((g.pick === 'set' || g.pick === 'pos') && !isBook) {
+      // v3.9: TRỘN ĐỀ TỰ LUẬN nhiều đề ("Đề 1: Câu 1, 2…", "Đề 2: …")
+      //  'set' — mỗi học sinh bốc ngẫu nhiên 1 đề nguyên vẹn;  'pos' — ghép đề: câu k lấy ngẫu nhiên từ câu k của các đề
+      var sp = qs.map(function (_, i) { return i; }).filter(function (i) { return QC_usable(qs[i]) && !used[g.bank][i] && okSkill(i); });
+      var bySet = {}, setIds = [];
+      sp.forEach(function (i) { var k = qs[i].set != null ? qs[i].set : 0; if (!bySet[k]) { bySet[k] = []; setIds.push(k); } bySet[k].push(i); });
+      if (g.pick === 'set') {
+        var pickSet = setIds.length ? setIds[Math.floor(rnd() * setIds.length)] : null;
+        units = pickSet == null ? [] : [bySet[pickSet].slice()];   // giữ nguyên thứ tự câu trong đề
+      } else {
+        var byPos = {}, posIds = [];
+        sp.forEach(function (i) { var k = qs[i].pos || 1; if (!byPos[k]) { byPos[k] = []; posIds.push(k); } byPos[k].push(i); });
+        posIds.sort(function (a, b) { return a - b; });
+        units = [posIds.map(function (k) { var c = byPos[k]; return c[Math.floor(rnd() * c.length)]; })];   // câu 1, câu 2… theo thứ tự
+      }
     } else if (isBook) {
       var bpool = (g.range && String(g.range).trim()) ? QC_parseList(g.range, qs.length) : qs.map(function (_, i) { return i; });
       units = bpool.filter(function (i) { return QC_usable(qs[i]) && !used[g.bank][i] && okSkill(i); }).sort(function (a, b) { return a - b; }).map(function (i) { return [i]; });

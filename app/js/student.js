@@ -289,7 +289,8 @@
       body = '<div class="recbox"><div class="hint">Bấm nút đỏ để ghi âm câu trả lời — tối đa <b>' + (it.rec || 60) + ' giây</b>. Ghi lại được trước khi chuyển câu.</div>' +
         '<button class="rbtn" id="recBtn" title="Ghi âm">🎙</button><div class="rtime" id="recTime">0:00 / ' + fmtSec(it.rec || 60) + '</div><div class="hint" id="recSt"></div><div id="recOut"></div></div>';
     } else {
-      body = '<div class="essay"><textarea id="essay" placeholder="Nhập bài làm của em…">' + esc(S.answers[i] || '') + '</textarea><div class="hint" id="cc"></div></div>';
+      body = '<div class="essay"><textarea id="essay" placeholder="Nhập bài làm của em… (hoặc viết ra giấy rồi chụp ảnh gửi lên)">' + esc(essSplit(S.answers[i]).text) + '</textarea><div class="hint" id="cc"></div>' +
+        '<div class="photos"><label class="btn" id="phBtn">📷 Chụp / chọn ảnh bài làm<input type="file" id="phIn" accept="image/*" multiple hidden></label><span class="hint" id="phSt"></span><div class="phlist" id="phList"></div></div></div>';
     }
     const stemHtml = it.type === 'fill' ? it.stem.replace(/<span class="blank" data-b="(\d+)">[^<]*<\/span>/g, (m, k) => '<input type="text" class="blankin" data-b="' + k + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="(' + (+k + 1) + ')" value="' + esc(((S.answers[i] || [])[+k]) || '') + '">') : it.stem;
     const SKN = { L: 'Nghe', R: 'Đọc', W: 'Viết', S: 'Nói' };
@@ -335,7 +336,7 @@
       setTimeout(() => fins[0].focus(), 50);
     }
     const ta = $('#essay');
-    if (ta) { const cc = () => { $('#cc').textContent = info.kind === 'en' ? ta.value.trim().split(/\s+/).filter(Boolean).length + ' từ' : ta.value.length + ' ký tự'; }; ta.oninput = () => { S.answers[i] = ta.value; cc(); saveLocal(); if (FREE()) palette(); }; cc(); setTimeout(() => ta.focus(), 50); }
+    if (ta) { const cc = () => { $('#cc').textContent = info.kind === 'en' ? ta.value.trim().split(/\s+/).filter(Boolean).length + ' từ' : ta.value.length + ' ký tự'; }; ta.oninput = () => { S.answers[i] = essJoin(ta.value, essSplit(S.answers[i]).imgs); cc(); saveLocal(); if (FREE()) palette(); }; cc(); setTimeout(() => ta.focus(), 50); bindPhotos(i); }
     if (FREE()) {
       $('#btnNext').onclick = () => { if (i === n - 1) confirmSubmit(); else showQ(i + 1); };
       $('#btnPrev').onclick = () => { if (i > 0) showQ(i - 1); };
@@ -445,6 +446,48 @@
     catch (e) { suppressV = Date.now() + 1500; return false; }
   }
   function stopRec() { if (REC.mr && REC.mr.state === 'recording') REC.mr.stop(); clearInterval(REC.timer); }
+  /* v3.9: BÀI TỰ LUẬN KÈM ẢNH — học sinh viết giấy rồi chụp ảnh gửi lên (lưu riêng tư trong Drive của giáo viên).
+   * Câu trả lời vẫn là chữ; mỗi ảnh thêm một dòng [[ẢNH:mã file]] (máy chủ cũ vẫn chấm được như câu tự luận thường). */
+  const RE_IMG = /\n?\[\[ẢNH:([^\]]+)\]\]/g;
+  function essSplit(a) { const imgs = []; const text = String(a || '').replace(RE_IMG, (m, id) => { imgs.push(id); return ''; }); return { text: text.replace(/\s+$/, ''), imgs }; }
+  function essJoin(text, imgs) { return String(text || '') + (imgs || []).map(id => '\n[[ẢNH:' + id + ']]').join(''); }
+  const thumbs = {};   // ảnh vừa chụp (xem trước trong lần mở trang này)
+  async function shrinkImg(file) {
+    let bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Không đọc được ảnh (định dạng HEIC? chụp lại bằng chế độ JPEG)')); im.src = URL.createObjectURL(file); }); }
+    const W = bmp.width, H = bmp.height, k = Math.min(1, 1800 / Math.max(W, H));
+    const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+    return new Promise(res => c.toBlob(b => res(b), 'image/jpeg', 0.82));
+  }
+  function bindPhotos(i) {
+    const inp = $('#phIn'), list = $('#phList'), st = $('#phSt'); if (!inp) return;
+    const paint = () => {
+      const { imgs } = essSplit(S.answers[i]);
+      list.innerHTML = imgs.map((id, k) => '<div class="ph">' + (thumbs[id] ? '<img src="' + thumbs[id] + '" alt="">' : '<div class="phx">🖼</div>') + '<span>Ảnh ' + (k + 1) + ' ✓</span>' + (running ? '<button class="btn sm" data-phdel="' + k + '" title="Bỏ ảnh này">✕</button>' : '') + '</div>').join('');
+      $$('[data-phdel]', list).forEach(b => b.onclick = () => { const x = essSplit(S.answers[i]); x.imgs.splice(+b.dataset.phdel, 1); S.answers[i] = essJoin(x.text, x.imgs); saveLocal(); sendProgress(); paint(); if (FREE()) palette(); });
+    };
+    paint();
+    if (!running) { $('#phBtn').classList.add('hide'); return; }
+    // mở máy ảnh / thư viện ảnh là rời trang trong giây lát — không tính vi phạm
+    $('#phBtn').addEventListener('click', () => { suppressV = Date.now() + 180000; window.addEventListener('focus', () => { suppressV = Date.now() + 2000; }, { once: true }); });
+    inp.onchange = async () => {
+      suppressV = Date.now() + 2000;
+      const files = Array.from(inp.files || []); inp.value = ''; if (!files.length) return;
+      for (let k = 0; k < files.length; k++) {
+        st.textContent = 'Đang gửi ảnh ' + (k + 1) + '/' + files.length + '…';
+        try {
+          const blob = await shrinkImg(files[k]);
+          let id;
+          if (PREVIEW) id = 'xemthu' + Date.now().toString(36) + k;
+          else { const r = await api(API, { action: 'uploadWork', attemptId: S.attemptId, idx: i, mime: 'image/jpeg', b64: await blobB64(blob) }, 1); id = r.id; }
+          thumbs[id] = URL.createObjectURL(blob);
+          const x = essSplit(S.answers[i]); x.imgs.push(id); S.answers[i] = essJoin(x.text, x.imgs); saveLocal(); sendProgress(); if (FREE()) palette();
+        } catch (e) { st.textContent = /uploadWork|Không rõ|unknown|action/i.test(e.message) ? 'Máy chủ chưa nhận ảnh — báo thầy/cô cập nhật Code.gs bản mới.' : 'Chưa gửi được ảnh: ' + e.message; paint(); return; }
+      }
+      st.textContent = ''; paint();
+    };
+  }
   function blobB64(b) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(b); }); }
   function setupRecorder(i, it) {
     const btn = $('#recBtn'), tEl = $('#recTime'), st = $('#recSt'), out = $('#recOut');
@@ -877,7 +920,7 @@
       h += '<div class="qprev rvq" id="rq' + i + '" data-st="' + st[i] + '">' + pass + '<b>Câu ' + (it.num || i + 1) + '</b> <span class="pill ' + (st[i] === 'ok' ? 'ok' : st[i] === 'bad' ? 'bad' : '') + '">' + lab[st[i]] + '</span>';
       if (d.type === 'fill') h += '<div>' + fillHtml(d.stem, d.given, d.oks, d.blanks) + '</div>';
       else if (d.type === 'mc') h += '<div>' + d.stem + '</div>' + d.options.map((o, oi) => '<div class="opt' + (d.correct.includes(oi) ? ' ok' : (d.chosen || []).includes(oi) ? ' badc' : '') + '">' + LET[oi] + ') ' + o + (d.correct.includes(oi) ? ' ✓' : '') + ((d.chosen || []).includes(oi) ? ' <i>← em chọn</i>' : '') + '</div>').join('') + (!(d.chosen || []).length ? '<div class="hint">Em bỏ trống — đáp án đúng: <b>' + d.correct.map(x => LET[x]).join(', ') + '</b></div>' : '');
-      else h += '<div>' + d.stem + '</div>' + (d.type === 'essay' ? '<div class="msg info" style="white-space:pre-wrap">' + (esc(d.text) || '<i>(bỏ trống)</i>') + '</div>' : '') + (d.answer ? '<div class="hint"><b>Đáp án gợi ý:</b> ' + d.answer + '</div>' : '');
+      else h += '<div>' + d.stem + '</div>' + (d.type === 'essay' ? '<div class="msg info" style="white-space:pre-wrap">' + ((x => (esc(x.text) || (x.imgs.length ? '' : '<i>(bỏ trống)</i>')) + (x.imgs.length ? '<div class="hint">📷 kèm ' + x.imgs.length + ' ảnh bài làm</div>' : ''))(essSplit(d.text))) + '</div>' : '') + (d.answer ? '<div class="hint"><b>Đáp án gợi ý:</b> ' + d.answer + '</div>' : '');
       if (d.explain) h += '<div class="hint"><b>Giải thích:</b> ' + d.explain + '</div>';
       h += '</div>';
     });

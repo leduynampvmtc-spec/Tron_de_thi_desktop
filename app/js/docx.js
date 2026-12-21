@@ -852,6 +852,7 @@
     // Đề Tiếng Anh: kỹ năng đang đọc (L nghe, R đọc, W viết, S nói), nhóm câu dùng chung đoạn văn / đoạn nghe
     const groups = [];
     let curSkill = null, curGrp = null, grpCollect = false, pendingAudio = null;
+    let curSet = null, setPos = 0;   // v3.9: đề tự luận nhiều đề — "Đề 1", "Câu 1…", "Đề 2", "Câu 1…"
     const RE_AUDIO = /\[[\s\u00A0]*(?:audio|âm[\s\u00A0]*thanh|am[\s\u00A0]*thanh|file[\s\u00A0]*nghe|nghe)[\s\u00A0]*:[\s\u00A0]*([^\]]+?)[\s\u00A0]*\]/i;
     const RE_GRP = /^[\s\u00A0]*(?:(?:đoạn(?:[\s\u00A0]*(?:văn|hội[\s\u00A0]*thoại|nghe|đọc))?|bài[\s\u00A0]*đọc|hội[\s\u00A0]*thoại|bài[\s\u00A0]*nghe|passage|conversation|talk|text|announcement|article|e-?mail|letter|notice|advertisement)[\s\u00A0]*\d{0,3}[\s\u00A0]*[:.]|questions?[\s\u00A0]+\d+[\s\u00A0]*[-–][\s\u00A0]*\d+[\s\u00A0]+(?:refer|are[\s\u00A0]+based))/i;
     const RE_GRP_END = /^[\s\u00A0]*\[[\s\u00A0]*(?:\/[\s\u00A0]*đoạn|hết[\s\u00A0]*đoạn|\/[\s\u00A0]*passage|end)[\s\u00A0]*\][\s\u00A0]*$/i;
@@ -869,6 +870,7 @@
     function points(txt) { if (!txt) return null; const m = txt.match(/(\d+(?:[.,]\d+)?)[\s ]*(?:đ|điểm|diem)/i); return m ? parseFloat(m[1].replace(',', '.')) : null; }
     function newQ(num, segs, pts, head) {
       cur = { num, stem: [], opts: [], ans: [], ansText: [], pts, skill: curSkill, g: curGrp, audio: pendingAudio, rec: secs(head) };
+      if (curSet != null) { cur.set = curSet; cur.pos = ++setPos; }
       pendingAudio = null; grpCollect = false;
       questions.push(cur); mode = 'stem'; if (segs.length) cur.stem.push(segs);
     }
@@ -897,6 +899,9 @@
       // Tiêu đề phần ("PHẦN I. TRẮC NGHIỆM", "Part 2", "LISTENING", "--- HẾT ---") kết thúc câu đang đọc
       const isHead = /^[\s\u00A0]*(phần|phan|part)[\s\u00A0]+([ivx]+|\d+|[a-dA-D])\b|^[\s\u00A0]*[-–—*.]*[\s\u00A0]*(hết|het|the end)[\s\u00A0]*[-–—*.]*[\s\u00A0]*$/i.test(plain) ||
         /^[\s\u00A0]*(listening|reading|writing|speaking)([\s\u00A0]+(comprehension|section|test|part))?[\s\u00A0:.\-–]*$/i.test(plain);
+      // v3.9: dòng "ĐỀ 1", "Đề số 2:", "ĐỀ THI SỐ 03 (90 phút)" → bắt đầu một đề mới trong file
+      const setM = plain.match(/^[\s\u00A0]*(?:đề|de|đề thi|de thi|đề kiểm tra|de kiem tra)[\s\u00A0]*(?:số|so)?[\s\u00A0]*0*(\d{1,3})[\s\u00A0]*(?:[:.\-–—]|\(.*\))?[\s\u00A0]*$/i);
+      if (setM) { curSet = +setM[1]; setPos = 0; cur = null; mode = 'stem'; curGrp = null; grpCollect = false; return; }
       if (isHead) { const sk = EN ? skillOf(plain) : null; if (sk) curSkill = sk; cur = null; mode = 'stem'; curGrp = null; grpCollect = false; return; }
       let m = plain.match(RE_Q);
       if (m) {
@@ -998,6 +1003,7 @@
       const item = { n: idx + 1, num: q.num, stem: segsToHtml(stemSegs), text: plainOf(stemSegs).replace(/\uFFFC/g, '[CT]').trim() };
       if (q.pts) item.pts = q.pts;
       if (q.skill) item.skill = q.skill;
+      if (q.set != null) { item.set = q.set; item.pos = q.pos; }
       if (q.g != null) item.g = q.g;
       if (q.audio) item.audio = q.audio;
       if (q.skill === 'S' && q.opts.length < 2) {

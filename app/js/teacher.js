@@ -63,6 +63,27 @@
     const warn = b.questions.filter(q => q.warn && !q.disabled && !(/file nghe/.test(q.warn) && (hasAud(b, q.audio) || (q.g != null && b.groups && b.groups[q.g] && hasAud(b, b.groups[q.g].audio))))).length;
     return { mc, fi, es, usable, warn, sk, audNeed: needs.size, audHave: have };
   }
+  /* v3.9: file có nhiều đề ("Đề 1: Câu 1…", "Đề 2: …") → trộn đề tự luận */
+  function setInfo(b) {
+    if (!b || b.book || !b.questions) return null;
+    const ids = new Set(), byS = {};
+    b.questions.forEach(q => { if (q.set != null) { ids.add(q.set); byS[q.set] = (byS[q.set] || 0) + 1; } });
+    if (ids.size < 2) return null;
+    const sizes = Object.values(byS);
+    return { n: ids.size, min: Math.min.apply(null, sizes), max: Math.max.apply(null, sizes) };
+  }
+  const newGroup = (b, extra) => Object.assign({ bankId: b.id, pick: setInfo(b) ? 'set' : 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true }, extra || {});
+  /* v3.9: XUẤT NGÂN HÀNG ra Word (một ngân hàng → .docx; nhiều → .zip) */
+  async function exportBanks(list, btn) {
+    if (!list.length || !window.QuizExport) return;
+    const t0 = btn.textContent; btn.disabled = true;
+    try {
+      const r = await QuizExport.exportBanks(list, EN, (k, n) => { btn.textContent = 'Đang xuất ' + k + '/' + n + '…'; });
+      if (r.blob) { QA.download(r.blob, r.name); toast('Đã xuất ' + (list.length - r.skipped.length) + ' ngân hàng → ' + r.name, 'ok'); }
+      if (r.skipped.length) toast('Không xuất được đề TOEIC nguyên bộ (sách đề dạng ảnh trang): ' + r.skipped.join(', '), 'warn');
+    } catch (e) { toast('Chưa xuất được: ' + e.message, 'bad'); }
+    btn.disabled = false; btn.textContent = t0;
+  }
   /* v3.4: chọn nhiều ngân hàng (bấm, Ctrl / ⌘ + bấm, Shift + bấm, ô chọn) → xóa đã chọn / xóa tất cả */
   const bankSel = new Set(); let bankAnchor = null;
   function renderBanks() {
@@ -73,6 +94,8 @@
     const nSel = bankSel.size;
     const tools = '<div class="banktools"><label class="check"><input type="checkbox" id="bkSelAll"' + (nSel && nSel === banks.length ? ' checked' : '') + '> Chọn tất cả</label>' +
       '<span class="muted" id="bkSelN">' + (nSel ? 'Đã chọn <b>' + nSel + '</b>/' + banks.length : '') + '</span><span class="spacer"></span>' +
+      '<button class="btn sm" id="bkExpSel"' + (nSel ? '' : ' disabled') + ' title="Xuất các ngân hàng đã chọn ra file Word theo mẫu soạn đề (nạp lại được)">⬇ Xuất Word đã chọn' + (nSel ? ' (' + nSel + ')' : '') + '</button>' +
+      '<button class="btn sm" id="bkExpAll" title="Xuất tất cả ngân hàng: mỗi ngân hàng một file Word, gộp trong file .zip">⬇ Xuất tất cả (' + banks.length + ')</button>' +
       '<button class="btn sm danger" id="bkDelSel"' + (nSel ? '' : ' disabled') + '>Xóa đã chọn' + (nSel ? ' (' + nSel + ')' : '') + '</button>' +
       '<button class="btn sm" id="bkDelAll" style="color:var(--bad);border-color:var(--bad)">Xóa tất cả (' + banks.length + ')</button>' +
       '<div class="hint" style="flex-basis:100%;margin:0">Bấm vào dòng để chọn; giữ <b>Ctrl</b> (Mac: <b>⌘</b>) để chọn thêm từng ngân hàng, giữ <b>Shift</b> để chọn liên tiếp; phím <b>Delete</b> xóa các ngân hàng đã chọn. Đề đã lưu và link đã gửi học sinh <b>không bị ảnh hưởng</b>.</div></div>';
@@ -84,6 +107,7 @@
           (s.audNeed ? '<span class="pill ' + (s.audHave < s.audNeed ? 'bad' : 'ok') + '">File nghe ' + s.audHave + '/' + s.audNeed + '</span>' : '')
         : '<span class="pill">' + s.mc + ' trắc nghiệm</span>' + (s.fi ? '<span class="pill">' + s.fi + ' điền khuyết</span>' : '') + (s.es ? '<span class="pill">' + s.es + ' tự luận</span>' : '')) +
         (s.warn ? '<span class="pill warn">' + s.warn + ' câu cần kiểm tra</span>' : '<span class="pill ok">Hợp lệ</span>') +
+        (setInfo(b) ? '<span class="pill accent" title="File có nhiều đề — ở tab 2 chọn Bốc 1 đề nguyên hoặc Ghép đề">' + setInfo(b).n + ' đề</span>' : '') +
         (b.aiGen ? '<span class="pill accent">🤖 AI soạn</span>' : b.questions.some(q => q.aiKey) ? '<span class="pill">🤖 có đáp án AI</span>' : '') +
         (window.QuizAI && QuizAI.needKey(b).length ? '<button class="btn sm primary aibtn" data-aikey="' + i + '" title="Google Gemini chọn đáp án cho câu trắc nghiệm chưa có đáp án, viết đáp án gợi ý cho câu tự luận">🤖 Tạo đáp án (' + QuizAI.needKey(b).length + ')</button>' : '') +
         '<button class="btn sm" data-view="' + i + '">Xem / sửa</button><button class="btn sm danger" data-del="' + i + '">Xóa</button></div>';
@@ -105,6 +129,8 @@
     });
     if (allBox) allBox.onchange = () => { if (allBox.checked) banks.forEach(b => bankSel.add(b.id)); else bankSel.clear(); renderBanks(); };
     $('#bkDelSel').onclick = () => deleteBanks(Array.from(bankSel));
+    $('#bkExpSel').onclick = (e) => exportBanks(banks.filter(b => bankSel.has(b.id)), e.target);
+    $('#bkExpAll').onclick = (e) => exportBanks(banks.slice(), e.target);
     $('#bkDelAll').onclick = () => deleteBanks(banks.map(b => b.id), true);
   }
   function pickBank(i, mode) {
@@ -259,7 +285,7 @@
           const gHead = gr && (qi === 0 || b.questions[qi - 1].g !== q.g) ? '<div class="gprev"><b>' + esc(gr.title || 'Đoạn dùng chung') + '</b>' + (gr.skill ? ' <span class="pill">' + SKN[gr.skill] + '</span>' : '') + (gr.audio ? ' ' + audChip(b, gr.audio) : '') + (gr.stem ? '<div class="gstem">' + gr.stem + '</div>' : '') + '</div>' : '';
           return gHead + '<div class="qprev' + (gr ? ' ing' : '') + (q.disabled ? ' off' : '') + (bad ? ' bad' : '') + '"><div class="head"><b>Câu ' + (qi + 1) + '</b>' +
             (q.skill ? '<span class="pill">' + SKN[q.skill] + '</span>' : '') +
-            '<span class="pill">' + (TYPEN[q.type] || q.type) + (q.type === 'speak' ? ' ≤' + (q.rec || 60) + 's' : '') + '</span>' + (q.audio ? audChip(b, q.audio) : '') + (q.warn ? '<span class="pill warn">' + esc(q.warn) + '</span>' : '') + (q.aiKey ? '<span class="pill" title="Đáp án do Google Gemini làm — kiểm tra lại">🤖 đáp án AI</span>' : q.aiGen ? '<span class="pill">🤖 AI soạn</span>' : '') +
+            (q.set != null ? '<span class="pill accent">Đề ' + q.set + ' · câu ' + q.pos + '</span>' : '') + '<span class="pill">' + (TYPEN[q.type] || q.type) + (q.type === 'speak' ? ' ≤' + (q.rec || 60) + 's' : '') + '</span>' + (q.audio ? audChip(b, q.audio) : '') + (q.warn ? '<span class="pill warn">' + esc(q.warn) + '</span>' : '') + (q.aiKey ? '<span class="pill" title="Đáp án do Google Gemini làm — kiểm tra lại">🤖 đáp án AI</span>' : q.aiGen ? '<span class="pill">🤖 AI soạn</span>' : '') +
             '<span class="spacer"></span><label class="check"><input type="checkbox" data-use="' + qi + '"' + (q.disabled ? '' : ' checked') + '> Dùng</label>' +
             '<input type="number" class="mini" min="0" placeholder="giây" title="Thời gian riêng cho câu này (giây)" data-sec="' + qi + '" value="' + (q.sec != null ? q.sec : '') + '">' +
             '<input type="number" class="mini" min="0" step="0.25" placeholder="điểm" title="Điểm riêng cho câu này" data-pts="' + qi + '" value="' + (q.pts != null ? q.pts : '') + '"></div>' +
@@ -451,7 +477,7 @@
       const sk = bankStats(banks[0]).sk;
       const ks = EN ? ['L', 'R', 'W', 'S'].filter(k => sk[k]) : [];
       if (ks.length) ks.forEach(k => draft.groups.push({ bankId: banks[0].id, skill: k, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true }));
-      else draft.groups.push({ bankId: banks[0].id, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true });
+      else draft.groups.push(newGroup(banks[0]));
     }
     el.innerHTML = draft.groups.map((g, i) => {
       const b = banks.find(x => x.id === g.bankId);
@@ -460,8 +486,11 @@
       return '<div class="grp' + (EN ? ' en' : '') + '" data-g="' + i + '">' +
         '<div><label>Ngân hàng (' + n + ' câu)</label><select data-k="bankId">' + banks.map(x => '<option value="' + x.id + '"' + (x.id === g.bankId ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></div>' +
         (EN ? '<div><label>Kỹ năng</label><select data-k="skill">' + [['all', 'Tất cả'], ['L', 'Nghe'], ['R', 'Đọc'], ['W', 'Viết'], ['S', 'Nói']].map(o => '<option value="' + o[0] + '"' + ((g.skill || 'all') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>' : '') +
-        '<div><label>Cách lấy</label><select data-k="pick"><option value="random"' + (g.pick !== 'fixed' ? ' selected' : '') + '>Ngẫu nhiên</option><option value="fixed"' + (g.pick === 'fixed' ? ' selected' : '') + '>Chỉ định câu</option></select></div>' +
-        (g.pick === 'fixed'
+        '<div><label>Cách lấy</label><select data-k="pick"><option value="random"' + (!['fixed', 'set', 'pos'].includes(g.pick) ? ' selected' : '') + '>Ngẫu nhiên</option><option value="fixed"' + (g.pick === 'fixed' ? ' selected' : '') + '>Chỉ định câu</option>' +
+          (setInfo(b) ? '<option value="set"' + (g.pick === 'set' ? ' selected' : '') + '>Bốc 1 đề nguyên (' + setInfo(b).n + ' đề)</option><option value="pos"' + (g.pick === 'pos' ? ' selected' : '') + '>Ghép đề: câu k từ câu k các đề</option>' : '') + '</select></div>' +
+        ((g.pick === 'set' || g.pick === 'pos') && setInfo(b)
+          ? '<div style="grid-column:span 2" class="hint">' + (g.pick === 'set' ? 'Mỗi học sinh bốc ngẫu nhiên <b>1 trong ' + setInfo(b).n + ' đề</b>, giữ nguyên các câu của đề đó (' + (setInfo(b).min === setInfo(b).max ? setInfo(b).max : setInfo(b).min + '–' + setInfo(b).max) + ' câu).' : 'Đề của mỗi học sinh: <b>câu 1</b> lấy ngẫu nhiên từ câu 1 của ' + setInfo(b).n + ' đề, <b>câu 2</b> từ câu 2 các đề… (' + setInfo(b).max + ' câu).') + '</div>'
+          : g.pick === 'fixed'
           ? '<div style="grid-column:span 2"><label>Danh sách câu</label><input type="text" data-k="list" value="' + esc(g.list) + '" placeholder="vd 1-10, 15, 20"></div>'
           : '<div><label>Số câu</label><input type="text" data-k="count" value="' + esc(g.count) + '" placeholder="tất cả (' + n + ')"></div><div><label>Chỉ lấy trong câu</label><input type="text" data-k="range" value="' + esc(g.range) + '" placeholder="tất cả"></div>') +
         '<div><label>Giây / câu</label><input type="number" min="0" data-k="sec" value="' + esc(g.sec) + '" placeholder="mặc định"></div>' +
@@ -476,6 +505,7 @@
           const k = inp.dataset.k;
           g[k] = inp.type === 'checkbox' ? inp.checked : inp.value;
           LS.set(K.draft, draft);
+          if (k === 'bankId') { const nb = banks.find(x => x.id === g.bankId); if (setInfo(nb) && g.pick === 'random') g.pick = 'set'; else if (!setInfo(nb) && (g.pick === 'set' || g.pick === 'pos')) g.pick = 'random'; LS.set(K.draft, draft); }
           if (k === 'pick' || k === 'bankId' || k === 'skill') { if (inp.type !== 'text') renderGroups(); }
           summarize();
         };
@@ -490,7 +520,7 @@
     const last = draft.groups[draft.groups.length - 1];
     const li = last ? banks.findIndex(b => b.id === last.bankId) : -1;
     const nb = banks[(li + 1) % banks.length];
-    draft.groups.push({ bankId: nb.id, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true });
+    draft.groups.push(newGroup(nb));
     LS.set(K.draft, draft); renderGroups();
     const rows = $$('#groups .grp'); if (rows.length) rows[rows.length - 1].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
@@ -571,7 +601,7 @@
     });
     const ebanks = used.map(id => {
       const b = banks.find(x => x.id === id);
-      const eb = { name: b.name, groups: b.groups || [], audio: b.audio || {}, questions: b.questions.map(q => ({ type: q.type, stem: q.stem, options: q.options, correct: q.correct, pin: q.pin, answer: q.answer, blanks: q.blanks, sec: q.sec, pts: q.pts, skill: q.skill, g: q.g, audio: q.audio, rec: q.rec, explain: q.explain || undefined, num: q.num, part: q.part, page: q.page, disabled: !!q.disabled || !QuizCore.usable(q) })) };
+      const eb = { name: b.name, groups: b.groups || [], audio: b.audio || {}, questions: b.questions.map(q => ({ type: q.type, stem: q.stem, options: q.options, correct: q.correct, pin: q.pin, answer: q.answer, blanks: q.blanks, sec: q.sec, pts: q.pts, skill: q.skill, g: q.g, audio: q.audio, rec: q.rec, explain: q.explain || undefined, set: q.set, pos: q.pos, num: q.num, part: q.part, page: q.page, disabled: !!q.disabled || !QuizCore.usable(q) })) };
       if (b.book) eb.book = { parts: b.book.parts || {}, marks: b.book.marks || null, partsTxt: b.book.partsTxt, pages: b.book.pages.map(p => ({ id: p.id, sec: p.sec, n: p.n, w: p.w, h: p.h, first: p.first })) };
       return eb;
     });
@@ -880,6 +910,13 @@
         '<td>' + fmtDur(r['Thời gian làm (giây)']) + '</td><td class="num">' + (+r['Vi phạm'] ? '<span class="pill bad">' + r['Vi phạm'] + '</span>' : '0') + '</td><td style="white-space:nowrap">' + hms(r['Bắt đầu']) + (lateMin(r) ? ' <span class="pill bad" title="Vào muộn so với giờ thi">muộn ' + lateMin(r) + 'p</span>' : '') + '</td><td style="white-space:nowrap">' + hms(r['Nộp bài']) + '</td><td style="min-width:220px">' + esc(explainNote(r)) + '</td>' +
         '<td class="row" style="flex-wrap:nowrap">' + fastCell(r) + reCell(r) + '<button class="btn sm" data-see="' + esc(r['Mã lượt']) + '">' + (r['Tự luận'] ? 'Chấm / xem' : 'Xem bài') + '</button><button class="btn sm danger" data-redo="' + esc(r['Mã lượt']) + '" title="Xóa hẳn bài này để học sinh làm lại từ đầu">Xóa bài</button></td></tr>').join('')
         : '<tr><td colspan="13" class="muted">Chưa có bài nộp.</td></tr>');
+    { // v3.9: AI chấm cả lớp
+      let bar = $('#aiGradeBar'); if (!bar) { bar = document.createElement('div'); bar.id = 'aiGradeBar'; bar.className = 'row'; bar.style.margin = '6px 0'; $('#resTbl').parentNode.insertBefore(bar, $('#resTbl')); }
+      const pend = res.filter(r => /Chưa/.test(r['Tự luận'] || ''));
+      const anyEs = curExam && curExam.banks && Object.values(curExam.banks).some(b => (b.questions || []).some(q => q.type === 'essay'));
+      bar.innerHTML = anyEs && pend.length ? '<button class="btn accent" id="aiGradeAll">🤖 AI chấm ' + pend.length + ' bài tự luận chưa chấm</button><span class="hint">Google Gemini chấm theo đáp án (đề chưa có đáp án thì AI tự lập đáp án), đọc cả ảnh bài làm; thầy/cô xem lại ở “Chấm / xem”.</span>' : '';
+      if ($('#aiGradeAll')) $('#aiGradeAll').onclick = (e) => aiGradeAll(pend, e.target);
+    }
     $$('[data-see]').forEach(b => b.onclick = () => seeAttempt(b.dataset.see));
     $$('[data-fast]').forEach(b => b.onclick = () => askFast(res.filter(r => r['Mã lượt'] === b.dataset.fast)));
     if ($('#fastAll')) $('#fastAll').onclick = () => askFast(fastPend);
@@ -890,6 +927,52 @@
       if (!confirm('Xóa hẳn bài làm của ' + r['Họ và tên'] + ' (mất điểm lần này) để em làm lại?\n\nMuốn giữ bài cũ thì dùng nút vàng "Cho làm thêm".')) return;
       try { await api(conf().api, { action: 'deleteAttempt', key: conf().key, attemptId: b.dataset.redo }); refreshResults(); } catch (e) { toast(e.message, 'bad'); }
     });
+  }
+  /* v3.9: bài tự luận kèm ảnh — "[[ẢNH:mã]]" trong câu trả lời */
+  function essSplit(a) { const imgs = []; const text = String(a || '').replace(/\n?\[\[ẢNH:([^\]]+)\]\]/g, (m, id) => { imgs.push(id); return ''; }); return { text: text.replace(/\s+$/, ''), imgs }; }
+  const workCache = {};
+  async function workImg(id) {
+    if (workCache[id]) return workCache[id];
+    let parts = 1; const chunks = []; let mime = 'image/jpeg';
+    for (let k = 0; k < parts; k++) { const r = await api(conf().api, { action: 'speech', key: conf().key, id, part: k }); parts = r.parts; mime = r.mime || mime; chunks.push(r.b64); }
+    const bin = chunks.map(b => Uint8Array.from(atob(b), c => c.charCodeAt(0)));
+    const blob = new Blob(bin, { type: mime });
+    const b64 = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+    return (workCache[id] = { url: URL.createObjectURL(blob), mime, b64 });
+  }
+  const hasEssayQ = (paper) => paper.items.some(it => curExam.banks[it.b].questions[it.q].type === 'essay');
+  /** AI chấm các câu tự luận của một bài → { idx: {score, comment, read} } */
+  async function aiGradeAttempt(det, paper, onProg) {
+    const todo = paper.items.map((it, i) => i).filter(i => curExam.banks[paper.items[i].b].questions[paper.items[i].q].type === 'essay');
+    const out = {};
+    for (let k = 0; k < todo.length; k++) {
+      const i = todo[k], it = paper.items[i], q = curExam.banks[it.b].questions[it.q], ea = essSplit((det.d[i] || [])[2]);
+      onProg && onProg(k + 1, todo.length);
+      if (!ea.text.trim() && !ea.imgs.length) { out[i] = { score: 0, comment: 'Bỏ trống.' }; continue; }
+      const imgs = []; for (const id of ea.imgs) { try { const im = await workImg(id); imgs.push({ mime: im.mime, b64: im.b64 }); } catch (e) { /* ảnh lỗi — chấm phần còn lại */ } }
+      out[i] = await QuizAI.gradeEssay({ stem: q.stem, answer: q.answer, max: it.pts, text: ea.text, imgs });
+    }
+    return out;
+  }
+  /** v3.9: AI chấm tất cả bài còn câu tự luận chưa chấm, lưu điểm luôn */
+  async function aiGradeAll(list, btn) {
+    if (!window.QuizAI || !QuizAI.hasKey()) { toast('Chưa có mã Google Gemini — thêm ở tab 🤖 AI soạn đề → ⚙️ Mã AI', 'warn'); return window.QuizAI && QuizAI.openKey(); }
+    if (!confirm('Google Gemini sẽ chấm câu tự luận của ' + list.length + ' bài chưa chấm (đọc cả ảnh bài làm) và LƯU ĐIỂM luôn.\nThầy/cô vẫn xem lại và sửa điểm được ở nút "Chấm / xem".\n\nTiếp tục?')) return;
+    btn.disabled = true; let ok = 0, bad = 0;
+    for (let n = 0; n < list.length; n++) {
+      const r = list[n];
+      btn.textContent = '🤖 AI đang chấm bài ' + (n + 1) + '/' + list.length + '…';
+      try {
+        const det = JSON.parse(r['Chi tiết']); let sc = {}; try { sc = JSON.parse(r['Điểm TL'] || '{}'); } catch (e) { sc = {}; }
+        const paper = QuizCore.buildPaper(curExam, det.seed);
+        const res = await aiGradeAttempt(det, paper);
+        Object.keys(res).forEach(i => { if (sc[i] == null) sc[i] = res[i].score; });
+        await api(conf().api, { action: 'gradeEssay', key: conf().key, attemptId: r['Mã lượt'], scores: sc });
+        ok++;
+      } catch (e) { bad++; if (e.message === 'NOKEY') break; }
+    }
+    toast('🤖 AI đã chấm ' + ok + ' bài' + (bad ? ', ' + bad + ' bài chưa chấm được' : ''), bad ? 'warn' : 'ok');
+    refreshResults();
   }
   function seeAttempt(aid) {
     const r = curData.results.find(x => x['Mã lượt'] === aid);
@@ -920,15 +1003,38 @@
           (rec ? '<div class="row" style="margin:6px 0"><button class="btn sm primary" data-play="' + esc(rec) + '">▶ Nghe bài nói' + (d[2].dur ? ' (' + Math.round(d[2].dur) + ' giây)' : '') + '</button><span class="hint" data-pst="' + esc(rec) + '"></span><a class="hint" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + esc(rec) + '/view">Mở trong Google Drive</a></div>' : '<div class="pill warn">Không có bản ghi âm</div>') +
           '<div class="row"><label style="margin:0">Điểm câu này (tối đa ' + it.pts + '):</label><input type="number" class="mini" min="0" max="' + it.pts + '" step="0.25" data-es="' + i + '" value="' + (scores[i] != null ? scores[i] : '') + '"></div>';
       } else {
+        const ea = essSplit(d[2]);
         body = (q.answer ? '<div class="hint"><b>Đáp án gợi ý:</b> ' + q.answer + '</div>' : '') +
-          '<div class="msg info" style="white-space:pre-wrap">' + (esc(d[2] || '') || '<i>(bỏ trống)</i>') + '</div>' + (EN && d[2] ? '<div class="hint">' + String(d[2]).trim().split(/\s+/).filter(Boolean).length + ' từ</div>' : '') +
+          '<div class="msg info" style="white-space:pre-wrap">' + (esc(ea.text) || (ea.imgs.length ? '<i>(chỉ gửi ảnh)</i>' : '<i>(bỏ trống)</i>')) + '</div>' + (EN && ea.text ? '<div class="hint">' + ea.text.trim().split(/\s+/).filter(Boolean).length + ' từ</div>' : '') +
+          (ea.imgs.length ? '<div class="workimgs" data-wimgs="' + esc(ea.imgs.join(',')) + '"><span class="hint">📷 ' + ea.imgs.length + ' ảnh bài làm — đang tải…</span></div>' : '') +
+          '<div class="aigrade hide" data-aig="' + i + '"></div>' +
           '<div class="row"><label style="margin:0">Điểm câu này (tối đa ' + it.pts + '):</label><input type="number" class="mini" min="0" max="' + it.pts + '" step="0.25" data-es="' + i + '" value="' + (scores[i] != null ? scores[i] : '') + '"></div>';
       }
       return gHead + '<div class="qprev' + (it.grp ? ' ing' : '') + '"><div class="head"><b>Câu ' + (i + 1) + '</b>' + (q.skill ? '<span class="pill">' + SKN[q.skill] + '</span>' : '') + '<span class="pill">' + it.pts + ' điểm</span>' + (q.type === 'speak' ? '<span class="pill">Nói (ghi âm)</span>' : q.type === 'mc' ? '<span class="pill ' + (d[3] ? 'ok' : 'bad') + '">' + (d[3] ? 'Đúng' : 'Sai') + '</span>' : q.type === 'fill' ? '<span class="pill ' + ((d[3] || []).every(Boolean) ? 'ok' : 'bad') + '">Điền khuyết: đúng ' + (d[3] || []).filter(Boolean).length + '/' + q.blanks.length + '</span>' : '<span class="pill">Tự luận</span>') + '</div>' + (q.type === 'fill' ? '' : '<div>' + q.stem + '</div>') + body + '</div>';
     }).join('');
     const hasEs = paper.items.some(it => ['essay', 'speak'].includes(curExam.banks[it.b].questions[it.q].type));
     modal('<div class="row"><div><h2 style="margin:0">' + esc(r['Họ và tên']) + ' — ' + esc(r['Lớp']) + '</h2><div class="muted">Điểm: <b>' + esc(r['Điểm']) + '</b> · Đúng ' + r['Số câu đúng'] + '/' + r['Số câu TN'] + ' câu tự chấm (trắc nghiệm, điền khuyết)</div></div><span class="spacer"></span>' +
+      (hasEssayQ(paper) ? '<button class="btn" id="mAiGrade" title="Google Gemini chấm các câu tự luận theo đáp án (đọc cả ảnh bài làm); thầy/cô xem lại rồi bấm Lưu">🤖 Chấm bằng AI</button>' : '') +
       (hasEs ? '<button class="btn primary" id="mSaveEs">Lưu điểm ' + (EN ? 'Viết / Nói' : 'tự luận') + '</button>' : '') + '<button class="btn" id="mClose">Đóng</button></div>' + html);
+    // v3.9: ảnh bài làm (riêng tư) tải qua máy chủ
+    $$('#modalBody [data-wimgs]').forEach(async box => {
+      const ids = box.dataset.wimgs.split(',').filter(Boolean); const out = [];
+      for (const id of ids) { try { const im = await workImg(id); out.push('<a href="' + im.url + '" target="_blank" rel="noopener"><img src="' + im.url + '" alt="Ảnh bài làm"></a>'); } catch (e) { out.push('<span class="pill warn">Không tải được ảnh: ' + esc(e.message) + '</span> <a class="hint" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + esc(id) + '/view">Mở trong Drive</a>'); } }
+      box.innerHTML = out.join('');
+    });
+    if ($('#mAiGrade')) $('#mAiGrade').onclick = async (e) => {
+      const btn = e.target;
+      if (!window.QuizAI || !QuizAI.hasKey()) { toast('Chưa có mã Google Gemini — thêm ở tab 🤖 AI soạn đề → ⚙️ Mã AI', 'warn'); return window.QuizAI && QuizAI.openKey(); }
+      btn.disabled = true;
+      try {
+        const res = await aiGradeAttempt(det, paper, (k, n) => { btn.textContent = '🤖 Đang chấm ' + k + '/' + n + '…'; });
+        Object.keys(res).forEach(i => {
+          const inp = $('#modalBody [data-es="' + i + '"]'); if (inp) inp.value = res[i].score;
+          const c = $('#modalBody [data-aig="' + i + '"]'); if (c) { c.classList.remove('hide'); c.innerHTML = '🤖 <b>AI cho ' + res[i].score + ' điểm.</b> ' + esc(res[i].comment) + (res[i].read ? '<div class="hint">Đọc từ ảnh: ' + esc(res[i].read) + '</div>' : ''); }
+        });
+        btn.textContent = '✓ AI đã chấm — xem lại rồi bấm Lưu';
+      } catch (er) { btn.disabled = false; btn.textContent = '🤖 Chấm bằng AI'; toast('AI chưa chấm được: ' + (er.message === 'NOKEY' ? 'chưa có mã Gemini' : er.message), 'bad'); }
+    };
     $('#mClose').onclick = () => { $$('#modalBody audio').forEach(a => a.pause()); closeModal(); };
     $$('[data-play]').forEach(btn => btn.onclick = async () => {
       const id = btn.dataset.play, st = document.querySelector('[data-pst="' + id + '"]');
@@ -1075,6 +1181,6 @@
   window.QuizTeacher = { banks: () => banks, saveBanks, addBank: async (b) => { banks.push(b); await saveBanks(); }, renderBanks, showTab,
     /* v3.8: AI lưu câu sau mỗi lượt vào cùng một ngân hàng */
     upsertBank: async (b) => { const i = banks.findIndex(x => x.id === b.id); if (i >= 0) { b.addedAt = banks[i].addedAt || b.addedAt; banks[i] = b; } else banks.push(b); await saveBanks(); renderBanks(); if ($('#sec-build.on')) renderGroups(); },
-    addGroupFor: (id) => { draft.groups.push({ bankId: id, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true }); LS.set(K.draft, draft); renderGroups(); }, viewBank: (id) => { const i = banks.findIndex(b => b.id === id); if (i >= 0) viewBank(i); } };
+    addGroupFor: (id) => { draft.groups.push(newGroup(banks.find(b => b.id === id) || { id })); LS.set(K.draft, draft); renderGroups(); }, viewBank: (id) => { const i = banks.findIndex(b => b.id === id); if (i >= 0) viewBank(i); } };
   loadBanks().then(() => { if (window.QuizAI) setTimeout(() => QuizAI.resumeAll(), 300); }).then(() => { const t = LS.get(K.tab, 'banks'); showTab(conf().api ? t : (t === 'results' ? 'setup' : t)); });
 })();
