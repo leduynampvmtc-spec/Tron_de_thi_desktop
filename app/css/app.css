@@ -276,3 +276,4 @@ img.drvimg { max-width: 100%; height: auto; display: block; margin: 6px auto; bo
 .photos .ph img,.photos .phx{width:96px;height:96px;object-fit:cover;border-radius:6px;background:var(--soft);display:flex;align-items:center;justify-content:center;font-size:2rem}
 .workimgs{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.workimgs img{max-width:100%;max-height:520px;border:1px solid var(--line);border-radius:8px;cursor:zoom-in}
 .aigrade{border-left:3px solid var(--accent,#e8a317);background:var(--soft);border-radius:8px;padding:6px 10px;margin:6px 0;font-size:.9rem}
+.malist{display:flex;flex-wrap:wrap;gap:6px 16px;max-height:260px;overflow:auto}

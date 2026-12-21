@@ -469,22 +469,72 @@
     return [loaiText(info), info.mon ? (info.hinhThuc || 'Mô đun') + ': ' + info.mon : '', info.noiDung].filter(Boolean).join(' – ');
   }
 
+  const grpSel = new Set(); let grpAnchor = null;
+  function removeGroups(idx, all) {
+    if (!idx.length) return;
+    const drop = new Set(idx);
+    draft.groups = draft.groups.filter((_, k) => !drop.has(k));
+    if (!draft.groups.length) draft.noGroups = true;
+    grpSel.clear(); grpAnchor = null; LS.set(K.draft, draft); renderGroups();
+    if (idx.length > 1) toast('Đã xóa ' + idx.length + ' nhóm', 'ok');
+  }
+  /* v3.9.2: 📚 Chọn nhiều bộ — tích nhiều ngân hàng, mỗi ngân hàng thành một nhóm */
+  function renderMultiAdd() {
+    const box = $('#multiAdd'); if (!box) return;
+    const inG = new Set(draft.groups.map(g => g.bankId));
+    box.innerHTML = '<div class="msg info" style="margin-top:10px"><div class="row"><b style="flex:1">📚 Chọn nhiều bộ câu hỏi cùng lúc — mỗi bộ thành một nhóm</b><button class="btn sm" id="maClose">Đóng</button></div>' +
+      '<div class="row" style="margin:6px 0"><label class="check" style="margin:0"><input type="checkbox" id="maAll"> Chọn tất cả</label><label class="check" style="margin:0"><input type="checkbox" id="maNew" checked> Bỏ qua bộ đã có trong nhóm</label><label class="check" style="margin:0"><input type="checkbox" id="maRep"> Thay các nhóm hiện có</label></div>' +
+      '<div class="malist">' + banks.map((b, i) => '<label class="check" style="margin:0"><input type="checkbox" data-mab="' + i + '"> ' + esc(b.name) + ' <span class="muted">(' + bankStats(b).usable + ' câu' + (inG.has(b.id) ? ', đã có' : '') + ')</span></label>').join('') + '</div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn primary" id="maGo">+ Thêm các bộ đã chọn</button><span class="hint" id="maN"></span></div>' +
+      '<div class="hint" style="margin:4px 0 0">Giữ <b>Shift</b> khi tích để chọn liên tiếp.</div></div>';
+    let anchor = null;
+    const cnt = () => { const n = $$('[data-mab]:checked', box).length; $('#maN').textContent = n ? 'Đã chọn ' + n + ' bộ' : ''; };
+    $$('[data-mab]', box).forEach(cb => cb.onclick = (e) => {
+      const i = +cb.dataset.mab;
+      if (e.shiftKey && anchor != null) { const all = $$('[data-mab]', box); for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) all[k].checked = cb.checked; }
+      anchor = i; cnt();
+    });
+    $('#maAll').onchange = (e) => { $$('[data-mab]', box).forEach(c => { c.checked = e.target.checked; }); cnt(); };
+    $('#maClose').onclick = () => box.classList.add('hide');
+    $('#maGo').onclick = () => {
+      let pick = $$('[data-mab]:checked', box).map(c => banks[+c.dataset.mab]);
+      if (!pick.length) return toast('Tích chọn ít nhất 1 bộ câu hỏi', 'warn');
+      if ($('#maRep').checked) draft.groups = [];
+      else if ($('#maNew').checked) { const have = new Set(draft.groups.map(g => g.bankId)); pick = pick.filter(b => !have.has(b.id)); }
+      if (!pick.length) return toast('Các bộ đã chọn đều đã có trong nhóm', 'warn');
+      pick.forEach(b => draft.groups.push(newGroup(b)));
+      delete draft.noGroups; grpSel.clear(); LS.set(K.draft, draft); renderGroups(); box.classList.add('hide');
+      toast('Đã thêm ' + pick.length + ' nhóm', 'ok');
+    };
+    cnt();
+  }
+  if ($('#multiAddBtn')) $('#multiAddBtn').onclick = () => { const box = $('#multiAdd'); const open = box.classList.contains('hide'); if (open) renderMultiAdd(); box.classList.toggle('hide', !open); };
   function renderGroups() {
     const el = $('#groups');
     if (!banks.length) { el.innerHTML = '<div class="msg info">Hãy nạp ngân hàng câu hỏi ở bước 1 trước.</div>'; $('#groupSum').innerHTML = ''; return; }
     draft.groups = draft.groups.filter(g => banks.some(b => b.id === g.bankId));
+    for (const k of Array.from(grpSel)) if (k >= draft.groups.length) grpSel.delete(k);
+    if (!draft.groups.length && draft.noGroups) {   // v3.9.2: thầy/cô vừa xóa hết nhóm — để trống, không tự thêm lại
+      el.innerHTML = '<div class="msg info">Chưa có nhóm nào. Bấm <b>+ Thêm nhóm</b> hoặc <b>📚 Chọn nhiều bộ</b> để thêm ngân hàng vào đề.</div>'; $('#groupSum').innerHTML = ''; return;
+    }
     if (!draft.groups.length) {
       const sk = bankStats(banks[0]).sk;
       const ks = EN ? ['L', 'R', 'W', 'S'].filter(k => sk[k]) : [];
       if (ks.length) ks.forEach(k => draft.groups.push({ bankId: banks[0].id, skill: k, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true }));
       else draft.groups.push(newGroup(banks[0]));
     }
-    el.innerHTML = draft.groups.map((g, i) => {
+    const nG = draft.groups.length, nS = grpSel.size;
+    const gtools = '<div class="banktools" style="margin-bottom:8px"><label class="check"><input type="checkbox" id="gSelAll"' + (nS && nS === nG ? ' checked' : '') + '> Chọn tất cả nhóm</label>' +
+      '<span class="muted">' + (nS ? 'Đã chọn <b>' + nS + '</b>/' + nG : '') + '</span><span class="spacer"></span>' +
+      '<button class="btn sm danger" id="gDelSel"' + (nS ? '' : ' disabled') + '>Xóa nhóm đã chọn' + (nS ? ' (' + nS + ')' : '') + '</button>' +
+      '<button class="btn sm" id="gDelAll" style="color:var(--bad);border-color:var(--bad)">Xóa hết nhóm (' + nG + ')</button>' +
+      '<div class="hint" style="flex-basis:100%;margin:0">Tích ô trước tên ngân hàng để chọn nhóm; giữ <b>Shift</b> khi tích để chọn liên tiếp. Ngân hàng câu hỏi ở tab 1 không bị xóa.</div></div>';
+    el.innerHTML = gtools + draft.groups.map((g, i) => {
       const b = banks.find(x => x.id === g.bankId);
       const bs = b ? bankStats(b) : null;
       const n = bs ? (EN && g.skill && g.skill !== 'all' ? bs.sk[g.skill] : bs.usable) : 0;
       return '<div class="grp' + (EN ? ' en' : '') + '" data-g="' + i + '">' +
-        '<div><label>Ngân hàng (' + n + ' câu)</label><select data-k="bankId">' + banks.map(x => '<option value="' + x.id + '"' + (x.id === g.bankId ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></div>' +
+        '<div><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" data-gsel="' + i + '"' + (grpSel.has(i) ? ' checked' : '') + ' title="Chọn nhóm này"> Ngân hàng (' + n + ' câu)</label><select data-k="bankId">' + banks.map(x => '<option value="' + x.id + '"' + (x.id === g.bankId ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></div>' +
         (EN ? '<div><label>Kỹ năng</label><select data-k="skill">' + [['all', 'Tất cả'], ['L', 'Nghe'], ['R', 'Đọc'], ['W', 'Viết'], ['S', 'Nói']].map(o => '<option value="' + o[0] + '"' + ((g.skill || 'all') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>' : '') +
         '<div><label>Cách lấy</label><select data-k="pick"><option value="random"' + (!['fixed', 'set', 'pos'].includes(g.pick) ? ' selected' : '') + '>Ngẫu nhiên</option><option value="fixed"' + (g.pick === 'fixed' ? ' selected' : '') + '>Chỉ định câu</option>' +
           (setInfo(b) ? '<option value="set"' + (g.pick === 'set' ? ' selected' : '') + '>Bốc 1 đề nguyên (' + setInfo(b).n + ' đề)</option><option value="pos"' + (g.pick === 'pos' ? ' selected' : '') + '>Ghép đề: câu k từ câu k các đề</option>' : '') + '</select></div>' +
@@ -511,7 +561,17 @@
         };
       });
     });
-    $$('[data-rm]', el).forEach(b => b.onclick = () => { draft.groups.splice(+b.dataset.rm, 1); LS.set(K.draft, draft); renderGroups(); });
+    $$('[data-rm]', el).forEach(b => b.onclick = () => removeGroups([+b.dataset.rm]));
+    // v3.9.2: chọn nhiều nhóm / xóa nhóm đã chọn / xóa hết nhóm
+    $$('[data-gsel]', el).forEach(cb => cb.onclick = (e) => {
+      const i = +cb.dataset.gsel;
+      if (e.shiftKey && grpAnchor != null) { const [a, z] = [Math.min(grpAnchor, i), Math.max(grpAnchor, i)]; for (let k = a; k <= z; k++) { if (cb.checked) grpSel.add(k); else grpSel.delete(k); } }
+      else { if (cb.checked) grpSel.add(i); else grpSel.delete(i); }
+      grpAnchor = i; renderGroups();
+    });
+    $('#gSelAll').onchange = (e) => { grpSel.clear(); if (e.target.checked) draft.groups.forEach((_, k) => grpSel.add(k)); renderGroups(); };
+    $('#gDelSel').onclick = () => removeGroups(Array.from(grpSel));
+    $('#gDelAll').onclick = () => { if (!confirm('Xóa hết ' + draft.groups.length + ' nhóm câu hỏi của đề này?\n(Ngân hàng câu hỏi ở tab 1 vẫn giữ nguyên.)')) return; removeGroups(draft.groups.map((_, k) => k), true); };
     summarize();
   }
   /* v3.7: + Thêm nhóm → lấy file KẾ TIẾP sau file của nhóm cuối (nhóm cuối là file 4 → nhóm mới là file 5; hết dãy thì quay về file 1) */
@@ -520,7 +580,7 @@
     const last = draft.groups[draft.groups.length - 1];
     const li = last ? banks.findIndex(b => b.id === last.bankId) : -1;
     const nb = banks[(li + 1) % banks.length];
-    draft.groups.push(newGroup(nb));
+    draft.groups.push(newGroup(nb)); delete draft.noGroups;
     LS.set(K.draft, draft); renderGroups();
     const rows = $$('#groups .grp'); if (rows.length) rows[rows.length - 1].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
@@ -1181,6 +1241,6 @@
   window.QuizTeacher = { banks: () => banks, saveBanks, addBank: async (b) => { banks.push(b); await saveBanks(); }, renderBanks, showTab,
     /* v3.8: AI lưu câu sau mỗi lượt vào cùng một ngân hàng */
     upsertBank: async (b) => { const i = banks.findIndex(x => x.id === b.id); if (i >= 0) { b.addedAt = banks[i].addedAt || b.addedAt; banks[i] = b; } else banks.push(b); await saveBanks(); renderBanks(); if ($('#sec-build.on')) renderGroups(); },
-    addGroupFor: (id) => { draft.groups.push(newGroup(banks.find(b => b.id === id) || { id })); LS.set(K.draft, draft); renderGroups(); }, viewBank: (id) => { const i = banks.findIndex(b => b.id === id); if (i >= 0) viewBank(i); } };
+    addGroupFor: (id) => { draft.groups.push(newGroup(banks.find(b => b.id === id) || { id })); delete draft.noGroups; LS.set(K.draft, draft); renderGroups(); }, viewBank: (id) => { const i = banks.findIndex(b => b.id === id); if (i >= 0) viewBank(i); } };
   loadBanks().then(() => { if (window.QuizAI) setTimeout(() => QuizAI.resumeAll(), 300); }).then(() => { const t = LS.get(K.tab, 'banks'); showTab(conf().api ? t : (t === 'results' ? 'setup' : t)); });
 })();

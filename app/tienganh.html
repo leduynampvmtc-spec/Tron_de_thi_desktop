@@ -108,8 +108,9 @@
     </div>
 
     <div class="card">
-      <div class="row"><h2 style="margin:0">Nhóm câu hỏi</h2><span class="spacer"></span><button class="btn sm" id="aiMoreBtn" title="Google Gemini soạn thêm câu hỏi mới từ các file đã nhập">🤖 Thêm câu bằng AI</button><button class="btn sm" id="addGroup" title="Thêm nhóm lấy từ file kế tiếp sau file của nhóm cuối">+ Thêm nhóm</button></div>
+      <div class="row"><h2 style="margin:0">Nhóm câu hỏi</h2><span class="spacer"></span><button class="btn sm" id="multiAddBtn" title="Tích chọn nhiều ngân hàng câu hỏi, mỗi ngân hàng thành một nhóm">📚 Chọn nhiều bộ</button><button class="btn sm" id="aiMoreBtn" title="Google Gemini soạn thêm câu hỏi mới từ các file đã nhập">🤖 Thêm câu bằng AI</button><button class="btn sm" id="addGroup" title="Thêm nhóm lấy từ file kế tiếp sau file của nhóm cuối">+ Thêm nhóm</button></div>
       <p class="hint">Mỗi nhóm chọn <b>1 kỹ năng</b> (Nghe / Đọc / Viết / Nói) của một ngân hàng — thứ tự các nhóm là thứ tự các phần trong bài. Các câu cùng một đoạn văn / đoạn hội thoại luôn đi cùng nhau. “Số câu” để trống = lấy tất cả; ghi số để lấy ngẫu nhiên (các đoạn được lấy trọn vẹn).</p>
+      <div id="multiAdd" class="hide"></div>
       <div id="groups"></div>
       <div class="sumbar" id="groupSum"></div>
       <div id="aiMore" class="hide"></div>
@@ -265,7 +266,7 @@
 
 <div class="modal-bg" id="modal"><div class="modal" id="modalBody"></div></div>
 
-<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.9</span></div></footer>
+<footer class="foot"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Trộn đề thi Online · v3.9.2</span></div></footer>
 
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
