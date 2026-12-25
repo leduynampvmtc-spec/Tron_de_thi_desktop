@@ -2,7 +2,7 @@
  * core.js — Lõi trộn đề / chấm điểm (dùng chung cho trình duyệt và
  * máy chủ Google Apps Script). Phần mềm: Lê Duy Nam — GV Trường CĐ Dầu khí
  * ===================================================================== */
-var QC_VERSION = '3.9';
+var QC_VERSION = '4.0';
 
 function QC_hash(str) {
   var h1 = 0xdeadbeef ^ 0, h2 = 0x41c6ce57 ^ 0;
@@ -85,6 +85,7 @@ function QC_buildPaper(exam, seedStr) {
   var rnd = QC_rng(st.sameForAll ? ('same|' + exam.id) : seedStr);
   var used = {};
   var blocks = [], anyBook = false;
+  var setPick = {};   // v4.0: 'Bốc 1 đề nguyên' — cùng một mã đề cho mọi nhóm của cùng ngân hàng (vd nhóm Đọc + nhóm Viết)
   (exam.groups || []).forEach(function (g, gi) {
     var bank = exam.banks[g.bank];
     if (!bank) return;
@@ -115,7 +116,9 @@ function QC_buildPaper(exam, seedStr) {
       var bySet = {}, setIds = [];
       sp.forEach(function (i) { var k = qs[i].set != null ? qs[i].set : 0; if (!bySet[k]) { bySet[k] = []; setIds.push(k); } bySet[k].push(i); });
       if (g.pick === 'set') {
-        var pickSet = setIds.length ? setIds[Math.floor(rnd() * setIds.length)] : null;
+        var allSets = []; qs.forEach(function (q) { var k = q.set != null ? q.set : 0; if (allSets.indexOf(k) < 0) allSets.push(k); });
+        if (setPick[g.bank] == null) setPick[g.bank] = allSets[Math.floor(rnd() * allSets.length)];
+        var pickSet = bySet[setPick[g.bank]] ? setPick[g.bank] : null;
         units = pickSet == null ? [] : [bySet[pickSet].slice()];   // giữ nguyên thứ tự câu trong đề
       } else {
         var byPos = {}, posIds = [];

@@ -136,5 +136,5 @@
     }
     return { blob: await QuizConvert.zipWrite(files, 'application/zip'), name: 'Ngan_hang_cau_hoi_' + new Date().toISOString().slice(0, 10) + '.zip', skipped };
   }
-  window.QuizExport = { bankDocx, exportBanks, htmlParas };
+  window.QuizExport = { bankDocx, exportBanks, htmlParas, _parasDocx: parasDocx };
 })();

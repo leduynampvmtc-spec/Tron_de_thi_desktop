@@ -227,6 +227,27 @@
       return;
     }
     const added = [];
+    // v4.0: ĐỀ KIỂM TRA THEO MẪU TRƯỜNG (phần I, II, III…, "MÃ ĐỀ: 101") + FILE ĐÁP ÁN DẠNG BẢNG → 1 ngân hàng nhiều mã đề
+    if (window.QuizSecTest && Array.from(files).some(f => /\.docx$/i.test(f.name))) {
+      const k = await QuizSecTest.pick(Array.from(files));
+      if (k.tests.length) {
+        msg.innerHTML += '<div class="msg info" data-stw>Đang đọc ' + k.tests.length + ' đề kiểm tra' + (k.keys.length ? ' + file đáp án' : '') + '…</div>';
+        try {
+          const r = await QuizSecTest.build(k.tests, k.keys, EN);
+          const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: r.name, file: k.tests.concat(k.keys).map(f => f.name).join(', '), addedAt: Date.now(), questions: r.questions, groups: r.groups, audio: {} };
+          banks.push(b); added.push(b);
+          const s = bankStats(b), si = setInfo(b);
+          msg.innerHTML += '<div class="msg ' + (r.warnings.length || s.warn ? 'warn' : 'ok') + '">📝 <b>Đề kiểm tra theo mẫu trường</b>: ' + k.tests.map(f => esc(f.name)).join(', ') + (k.keys.length ? ' + đáp án ' + k.keys.map(f => esc(f.name)).join(', ') : ' (<b>chưa có file đáp án</b>)') +
+            ' → ngân hàng “' + esc(r.name) + '”: ' + r.questions.length + ' câu' + (si ? ' = <b>' + si.n + ' mã đề</b> × ' + si.max + ' câu' : '') + ' (' + s.fi + ' điền, ' + s.mc + ' trắc nghiệm / nối, ' + s.es + ' viết; ' + r.groups.length + ' phần có hướng dẫn, hộp từ, hình).' +
+            (si ? ' Ở tab 2, Cách lấy <b>Bốc 1 đề nguyên</b> để mỗi học sinh làm một mã đề.' : '') + r.warnings.map(w => '<br>⚠ ' + esc(w)).join('') + '</div>';
+        } catch (e) { msg.innerHTML += '<div class="msg bad">Đề kiểm tra theo mẫu trường: ' + esc(e.message) + '</div>'; }
+        const w = msg.querySelector('[data-stw]'); if (w) w.remove();
+        files = k.rest;
+      } else if (k.keys.length) {
+        msg.innerHTML += '<div class="msg warn">' + k.keys.map(f => esc(f.name)).join(', ') + ': là file đáp án dạng bảng (Mục | Đáp án | Điểm) — chọn <b>cùng lúc</b> các file đề và file đáp án rồi nạp.</div>';
+        files = k.rest;
+      }
+    }
     const bookFiles = [];   // v3.0: trang Tiếng Anh — PDF scan / đề ETS, .zip, file nghe → cửa sổ "Đề TOEIC nguyên bộ"
     for (const f of files) {
       const isPdf = /\.pdf$/i.test(f.name), isDocx = /\.docx$/i.test(f.name);
@@ -520,7 +541,7 @@
     if (!draft.groups.length) {
       const sk = bankStats(banks[0]).sk;
       const ks = EN ? ['L', 'R', 'W', 'S'].filter(k => sk[k]) : [];
-      if (ks.length) ks.forEach(k => draft.groups.push({ bankId: banks[0].id, skill: k, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true }));
+      if (ks.length) ks.forEach(k => draft.groups.push({ bankId: banks[0].id, skill: k, pick: setInfo(banks[0]) ? 'set' : 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: true }));
       else draft.groups.push(newGroup(banks[0]));
     }
     const nG = draft.groups.length, nS = grpSel.size;
@@ -1225,7 +1246,7 @@
       const book = !!bank.book;
       const fresh = !draft.groups.length || confirm('Dùng đề "' + bank.name + '" cho bài thi đang soạn ở bước 2? (thay các nhóm câu hiện có, đặt sẵn cài đặt: ' + (spk ? 'đề Nói, ' : 'thi TOEIC: tự do, ') + mins + ' phút' + (spk ? '' : ', nghe 1 lần') + ')');
       if (fresh) {
-        draft.groups = ks.map(k => ({ bankId: bank.id, skill: k, pick: 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: !book && k === 'R' }));
+        draft.groups = ks.map(k => ({ bankId: bank.id, skill: k, pick: setInfo(bank) ? 'set' : 'random', count: '', range: '', list: '', sec: '', pts: '', shuffleOpts: !book && k === 'R' }));
         draft.settings = Object.assign({}, draft.settings, { navMode: 'free', freeTime: 'total', totalMin: mins, order: book || spk ? 'keep' : (draft.settings.order || 'keep'), audioPlays: 1, toeic: !spk, maxViolations: draft.settings.maxViolations != null ? draft.settings.maxViolations : 3 });
         draft.info = Object.assign({}, draft.info, { loai: 'Thi thử TOEIC', noiDung: bank.name });
         LS.set(K.draft, draft); fillForm();
