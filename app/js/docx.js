@@ -878,7 +878,18 @@
       const lab = sliceSegs(segs, 0, labelEnd).filter(s => s.t === 'x' && s.s.trim());
       return lab.some(s => s.u || s.mark || s.red);
     }
+    // v4.1: dòng "Câu 3 (3,0 điểm)" nằm sau dấu xuống dòng (Shift+Enter) trong cùng đoạn → tách đoạn ra từng dòng
     function handlePara(segs) {
+      const lines = [[]]; segs.forEach(sg => { if (sg.t === 'br') lines.push([]); else lines[lines.length - 1].push(sg); });
+      if (lines.length > 1 && lines.slice(1).some(l => /^[\s\u00A0]*(?:câu|cau)[\s\u00A0]*\d+[\s\u00A0]*\([^)]*(?:điểm|đ)\s*\)[\s\u00A0]*[:.]?[\s\u00A0]*$/i.test(plainOf(l)))) {
+        lines.forEach(l => handleParaOne(l)); return;
+      }
+      // "… (2,0 điểm) Câu 3 (3,0 điểm)" — tiêu đề câu bị dính vào cuối đoạn trước (file chuyển từ PDF)
+      const pl = plainOf(segs), mm = pl.match(/^(.*\(\s*\d+(?:[.,]\d+)?\s*(?:điểm|đ)\s*\)[.;]?)[\s\u00A0]+((?:câu|cau)[\s\u00A0]*\d+[\s\u00A0]*\([^)]*(?:điểm|đ)\s*\)[\s\u00A0]*[:.]?[\s\u00A0]*)$/i);
+      if (mm) { handleParaOne(sliceSegs(segs, 0, mm[1].length)); handleParaOne(sliceSegs(segs, pl.length - mm[2].length, pl.length)); return; }
+      handleParaOne(segs);
+    }
+    function handleParaOne(segs) {
       let plain = plainOf(segs);
       if (!plain.trim() && !segs.some(s => s.t === 'img' || s.t === 'html')) return;
       // [AUDIO: tên file] — gắn file nghe cho đoạn / câu đang đọc
@@ -897,7 +908,7 @@
       if (!plain.trim() && !segs.some(s => s.t === 'img' || s.t === 'html')) return;
       if (RE_GRP_END.test(plain)) { curGrp = null; grpCollect = false; cur = null; mode = 'stem'; return; }
       // Tiêu đề phần ("PHẦN I. TRẮC NGHIỆM", "Part 2", "LISTENING", "--- HẾT ---") kết thúc câu đang đọc
-      const isHead = /^[\s\u00A0]*(phần|phan|part)[\s\u00A0]+([ivx]+|\d+|[a-dA-D])\b|^[\s\u00A0]*[-–—*.]*[\s\u00A0]*(hết|het|the end)[\s\u00A0]*[-–—*.]*[\s\u00A0]*$/i.test(plain) ||
+      const isHead = /^[\s\u00A0]*(phần|phan|part)[\s\u00A0]+([ivx]+|\d+|[a-dA-D])(?![0-9A-Za-zÀ-ỹ])|^[\s\u00A0]*[-–—*.]*[\s\u00A0]*(hết|het|the end)[\s\u00A0]*[-–—*.]*[\s\u00A0]*$/i.test(plain) ||
         /^[\s\u00A0]*(listening|reading|writing|speaking)([\s\u00A0]+(comprehension|section|test|part))?[\s\u00A0:.\-–]*$/i.test(plain);
       // v3.9: dòng "ĐỀ 1", "Đề số 2:", "ĐỀ THI SỐ 03 (90 phút)" → bắt đầu một đề mới trong file
       const setM = plain.match(/^[\s\u00A0]*(?:đề|de|đề thi|de thi|đề kiểm tra|de kiem tra)[\s\u00A0]*(?:số|so)?[\s\u00A0]*0*(\d{1,3})[\s\u00A0]*(?:[:.\-–—]|\(.*\))?[\s\u00A0]*$/i);
@@ -998,6 +1009,17 @@
     const PIN = /(các|những)?[\s ]*(đáp[\s ]*án|phương[\s ]*án|câu)[\s ]*(còn[\s ]*lại|trên|đều)|tất[\s ]*cả[\s ]*(các|đều)|^[\s ]*cả[\s ]+[A-H][\s ]*(,|và)|ý[\s ]*kiến[\s ]*khác|không[\s ]*có[\s ]*(đáp|phương)[\s ]*án|^[\s ]*[A-H][\s ]*(,|và)[\s ]*[A-H][\s ]*(đều)?[\s ]*(đúng|sai)/i;
     const joinBlocks = (blocks) => { const o = []; blocks.forEach(b => { if (!b || !b.length) return; if (o.length) o.push({ t: 'br' }); o.push(...b); }); return o; };
     const result = [];
+    const splitExtra = new Map();
+    /** v4.1: các "phương án" thật ra là các ý của câu tự luận? — không ý nào được đánh dấu đúng và
+     *  (phần lớn các ý kết thúc bằng "(… điểm)"  hoặc  câu chỉ có tiêu đề "Câu 1 (3 điểm)" và các ý đều dài) */
+    function isEssayParts(q) {
+      if (q.ans.length || q.opts.some(o => o.marked)) return false;
+      const txt = q.opts.map(o => plainOf(joinBlocks(o.segs)).replace(/\uFFFC/g, '').trim());
+      const pts = txt.filter(t => /\(\s*\d+(?:[.,]\d+)?\s*(?:điểm|đ)\s*\)\s*[.;]?$/i.test(t)).length;
+      if (pts >= Math.max(2, Math.ceil(txt.length * 0.6))) return true;
+      const stemEmpty = !plainOf(joinBlocks(q.stem || [])).replace(/\uFFFC/g, '').trim();
+      return stemEmpty && txt.every(t => t.length >= 40);
+    }
     questions.forEach((q, idx) => {
       const stemSegs = joinBlocks(q.stem);
       const item = { n: idx + 1, num: q.num, stem: segsToHtml(stemSegs), text: plainOf(stemSegs).replace(/\uFFFC/g, '[CT]').trim() };
@@ -1011,6 +1033,34 @@
         item.type = 'speak';
         item.rec = q.rec || 60;
         item.answer = segsToHtml(joinBlocks(q.ansText));
+      } else if (q.opts.length >= 2 && isEssayParts(q)) {
+        // v4.1: câu tự luận có các ý a), b)… (mỗi ý ghi "(1,5 điểm)", hoặc câu chỉ có tiêu đề "Câu 1 (3,0 điểm)") — không phải trắc nghiệm
+        const HET = /\s*[—–-]+\s*HẾT\s*[—–-]+\s*$/i;
+        const partTxt = q.opts.map(o => plainOf(joinBlocks(o.segs)).replace(/\uFFFC/g, '[CT]').replace(HET, '').trim());
+        const partHtml = q.opts.map(o => segsToHtml(joinBlocks(o.segs)).replace(/\s*[—–-]+\s*HẾT\s*[—–-]+\s*(<\/[a-z]+>)*\s*$/i, '$1'));
+        const partPts = partTxt.map(t => { const m = t.match(/\(\s*(\d+(?:[.,]\d+)?)\s*(?:điểm|đ)\s*\)\s*[.;]?$/i); return m ? parseFloat(m[1].replace(',', '.')) : null; });
+        // Thiếu dòng "Câu n" trong file → các ý của 2 câu bị dồn vào 1: tách theo tổng điểm
+        let cut = q.opts.length;
+        if (item.pts && partPts.every(v => v != null)) {
+          const tot = partPts.reduce((a, b) => a + b, 0);
+          if (tot > item.pts + 0.01) { let acc = 0; for (let i = 0; i < partPts.length - 1; i++) { acc += partPts[i]; if (Math.abs(acc - item.pts) < 0.01) { cut = i + 1; break; } } }
+        }
+        const head = plainOf(stemSegs).replace(/\uFFFC/g, '').trim() ? segsToHtml(stemSegs) : '';
+        const mk = (from, to, it, hd, hdTxt) => {
+          it.type = 'essay';
+          it.stem = hd + partHtml.slice(from, to).map((h, i) => '<p><b>' + 'abcdefgh'[i] + ')</b> ' + h + '</p>').join('');
+          it.text = (hdTxt + ' ' + partTxt.slice(from, to).map((t, i) => 'abcdefgh'[i] + ') ' + t).join(' ')).trim();
+          it.answer = it.answer || '';
+        };
+        mk(0, cut, item, head, plainOf(stemSegs).replace(/\uFFFC/g, '').trim());
+        item.answer = segsToHtml(joinBlocks(q.ansText));
+        if (cut < q.opts.length) {
+          const extra = Object.assign({}, item, { id: item.id ? item.id + 'b' : undefined, answer: '', pts: +partPts.slice(cut).reduce((a, b) => a + b, 0).toFixed(2) });
+          if (extra.id === undefined) delete extra.id;
+          mk(cut, q.opts.length, extra, '', '');
+          extra.warn = 'File thiếu dòng "Câu …" — đã tự tách từ câu trước theo số điểm, anh kiểm tra lại';
+          splitExtra.set(item, extra);
+        }
       } else if (q.opts.length >= 2) {
         item.type = 'mc';
         item.options = q.opts.map(o => segsToHtml(joinBlocks(o.segs)));
@@ -1058,7 +1108,9 @@
       if (!item.text && !/img|omath/.test(item.stem) && !hasAudio && q.g == null) item.warn = (item.warn ? item.warn + '; ' : '') + 'Nội dung câu hỏi trống';
       if (q.skill === 'L' && !hasAudio) item.warn = (item.warn ? item.warn + '; ' : '') + 'Câu nghe chưa gắn file nghe [AUDIO: …]';
       result.push(item);
+      if (splitExtra.has(item)) result.push(splitExtra.get(item));
     });
+    if (splitExtra.size) { const cnt = {}; result.forEach(it => { if (it.set != null) { cnt[it.set] = (cnt[it.set] || 0) + 1; it.pos = cnt[it.set]; } }); }
     const outGroups = groups.map(g => ({ title: g.title, stem: segsToHtml(joinBlocks(g.stem)), audio: g.audio || null, skill: g.skill || null }));
     return { name: (fileName || 'De').replace(/\.docx$/i, ''), questions: result, groups: outGroups, warnings };
   }

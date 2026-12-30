@@ -76,8 +76,10 @@
     if (!G() || !G().key()) throw new Error('NOKEY');
     const sys = SYS + ' Trả lời CHỈ bằng JSON, không markdown.';
     let done = 0, mc = 0, es = 0; onProg && onProg(0, todo.length);
-    for (let s0 = 0; s0 < todo.length; s0 += 20) {
-      const part = todo.slice(s0, s0 + 20); let lastG = null; const lines = [];
+    // v4.1: chia lượt theo "khối lượng" — câu tự luận tính 4, trắc nghiệm tính 1, tối đa 20 mỗi lượt
+    const batches = []; { let cur = [], w = 0; todo.forEach(i => { const wi = b.questions[i].type === 'essay' ? 4 : 1; if (cur.length && w + wi > 20) { batches.push(cur); cur = []; w = 0; } cur.push(i); w += wi; }); if (cur.length) batches.push(cur); }
+    for (const part of batches) {
+      let lastG = null; const lines = [];
       part.forEach(i => {
         const q = b.questions[i];
         if (q.g != null && q.g !== lastG && b.groups && b.groups[q.g] && b.groups[q.g].stem) lines.push('\n[ĐOẠN DÙNG CHUNG: ' + (b.groups[q.g].title || '') + ']\n' + strip(b.groups[q.g].stem).slice(0, 5000) + '\n[/ĐOẠN]');
@@ -86,7 +88,7 @@
         if (q.type === 'mc') lines.push('ID ' + i + ' [trắc nghiệm' + (q.part ? ', Part ' + q.part : '') + ']' + img + ': ' + (q.text || strip(q.stem)) + '\n' + (q.optText || q.options.map(strip)).map((o, k) => LET[k] + '. ' + (String(o).trim() || '(trống)')).join('\n'));
         else lines.push('ID ' + i + ' [tự luận' + (q.pts ? ', ' + q.pts + ' điểm' : '') + ']' + img + ': ' + (q.text || strip(q.stem)));
       });
-      const prompt = 'Làm đáp án cho các câu dưới đây.\n- Câu trắc nghiệm: chọn MỘT phương án đúng nhất ("answer" là chữ cái A, B, C…); nếu không thể xác định (ví dụ cần xem hình) thì "answer": "?".\n- Câu tự luận: "answer" là đáp án gợi ý ngắn gọn, ý chính kèm thang điểm nếu có điểm (tối đa 120 từ).\n- "why": giải thích rất ngắn bằng tiếng Việt (tối đa 30 từ).\nTrả về mảng JSON đúng dạng: [{"id": <số ID>, "answer": "...", "why": "..."}]\n\n' + lines.join('\n\n');
+      const prompt = 'Làm đáp án cho các câu dưới đây.\n- Câu trắc nghiệm: chọn MỘT phương án đúng nhất ("answer" là chữ cái A, B, C…); nếu không thể xác định (ví dụ cần xem hình) thì "answer": "?".\n- Câu tự luận: "answer" là ĐÁP ÁN TỰ LUẬN gợi ý để giáo viên chấm (KHÔNG phải chữ cái A/B/C): trình bày theo từng ý a), b)… của đề, mỗi ý gồm các ý chính cần có kèm điểm của ý (chia nhỏ 0,25–0,5 điểm); bài tính toán thì ghi công thức, thay số, kết quả và đơn vị; mỗi ý xuống dòng (tối đa 300 từ).\n- "why": giải thích rất ngắn bằng tiếng Việt (tối đa 30 từ).\nTrả về mảng JSON đúng dạng: [{"id": <số ID>, "answer": "...", "why": "..."}]\n\n' + lines.join('\n\n');
       const arr = await retrying(async () => {
         const r = await G().ask(sys, prompt, null, w => o.onWait && o.onWait(w), { json: true, maxTokens: 16384, temperature: 0.2, parallel: true, signal: o.signal });
         const a = G().json(r.text);
@@ -103,7 +105,7 @@
           q.correct = [k]; q.aiKey = true; if (why) q.explain = '🤖 ' + esc(why); q.warn = ''; mc++;
         } else {
           const a = String(o.answer || '').trim(); if (!a || a === '?') return;
-          q.answer = '<p>' + esc(a).replace(/\n+/g, '</p><p>') + '</p>'; q.aiKey = true; es++;
+          q.answer = '<p>' + esc(a).replace(/\n+/g, '</p><p>') + '</p>'; q.aiKey = true; if (why) q.explain = '🤖 ' + esc(why); es++;
         }
       });
       done += part.length; onProg && onProg(done, todo.length);

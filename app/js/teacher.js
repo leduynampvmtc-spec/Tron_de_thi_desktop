@@ -190,7 +190,7 @@
       msg.appendChild(box);
       try {
         const r = await QuizAI.keyBankBg(b, (d, m) => { const p = box.querySelector('[data-p]'); if (p) p.textContent = d + '/' + m; });
-        box.className = 'msg ok'; box.innerHTML = '🤖 ' + esc(b.name) + ': Gemini đã làm đáp án cho <b>' + r.mc + ' câu trắc nghiệm</b>' + (r.es ? ' và ' + r.es + ' câu tự luận (đáp án gợi ý)' : '') + (r.mc + r.es < n ? '; còn ' + (n - r.mc - r.es) + ' câu AI chưa chắc (câu có hình…) — thầy/cô tự đánh' : '') + '. Câu có đáp án AI được đánh dấu 🤖 — bấm “Xem / sửa” kiểm tra lại.';
+        box.className = 'msg ok'; box.innerHTML = '🤖 ' + esc(b.name) + ': Gemini đã làm đáp án cho ' + [r.mc ? '<b>' + r.mc + ' câu trắc nghiệm</b>' : '', r.es ? '<b>' + r.es + ' câu tự luận</b> (đáp án gợi ý theo ý, kèm điểm)' : ''].filter(Boolean).join(' và ') + (r.mc + r.es < n ? '; còn ' + (n - r.mc - r.es) + ' câu AI chưa chắc (câu có hình…) — thầy/cô tự đánh' : '') + '. Câu có đáp án AI được đánh dấu 🤖 — bấm “Xem / sửa” kiểm tra lại.';
       } catch (e) { box.className = 'msg warn'; box.innerHTML = '🤖 ' + esc(b.name) + ': chưa tạo được đáp án bằng AI — ' + esc(e.message === 'NOKEY' ? 'chưa có mã Gemini' : e.message) + '. Bấm nút <b>🤖 Tạo đáp án</b> ở ngân hàng để thử lại.'; }
       await saveBanks();
     }
